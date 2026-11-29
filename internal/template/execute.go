@@ -23,7 +23,9 @@ type Options struct {
 	Funcs map[string]Formatter
 	// Adapt, when set, maps every looked-up value before it is used, so a
 	// caller's own value types (an image, rich text) reach the engine as
-	// ImageValue and the like.
+	// ImageValue and the like. Formatters from Funcs see values before
+	// Adapt (in the caller's types); built-in formatters and what a tag
+	// writes see them after it, and every formatter's result is adapted too.
 	Adapt func(any) any
 	// Hooks do what needs the package, such as storing images.
 	Hooks Hooks

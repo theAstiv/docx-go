@@ -131,8 +131,10 @@ func imageValue(i Image) itemplate.ImageValue {
 
 // Formatter transforms a value in a tag's pipe. {{total | money "EUR"}}
 // calls the formatter registered as "money" with total's value and the
-// arguments ["EUR"]. Arguments are strings or float64s. The result is
-// written as text (as a value would be), or passed to the next formatter.
+// arguments ["EUR"]. Arguments are strings or float64s. v is the value as the
+// data holds it (an Image, *Rich or any other type, unchanged), or what the
+// previous formatter returned. The result is written as a value would be (a
+// Rich or *Rich becomes formatted runs), or passed to the next formatter.
 // A returned error is reported as ErrFormat.
 type Formatter func(v any, args []any) (any, error)
 

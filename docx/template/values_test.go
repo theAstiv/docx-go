@@ -1,7 +1,10 @@
 package template_test
 
 import (
+	"fmt"
 	"image/color"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/theAstiv/docx-go/docx"
@@ -87,6 +90,58 @@ func TestConditions_TypedSlices(t *testing.T) {
 				t.Errorf("got %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// A caller's formatter sees and returns the public value types (review M9):
+// it receives a template.Rich or *template.Image as written in the data, and
+// a Rich it returns is written as formatted runs.
+func TestFormatters_PublicValueTypes(t *testing.T) {
+	var seen []string
+	typeOf := func(v any, _ []any) (any, error) {
+		seen = append(seen, fmt.Sprintf("%T", v))
+		return "ok", nil
+	}
+	emph := func(v any, _ []any) (any, error) {
+		return template.Rich{Runs: []template.RichRun{{Text: fmt.Sprint(v), Bold: docx.On()}}}, nil
+	}
+	emphPtr := func(v any, _ []any) (any, error) {
+		return &template.Rich{Runs: []template.RichRun{{Text: fmt.Sprint(v), Italic: docx.On()}}}, nil
+	}
+	none := func(any, []any) (any, error) { return (*template.Rich)(nil), nil }
+	doc := docx.New()
+	paras(doc, "{{r | typeof}} {{rp | typeof}} {{img | typeof}}", "[{{name | emph}}]", "[{{name | emphptr}}]",
+		"[{{name | none}}]", `[{{name | none | default "—"}}]`, "[{{name | upper | emph}}]")
+	_, err := template.Execute(doc, map[string]any{
+		"r":    template.Rich{},
+		"rp":   &template.Rich{},
+		"img":  &template.Image{},
+		"name": "acme",
+	}, template.Options{Funcs: map[string]template.Formatter{
+		"typeof": typeOf, "emph": emph, "emphptr": emphPtr, "none": none,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"template.Rich", "*template.Rich", "*template.Image"}; !slices.Equal(seen, want) {
+		t.Errorf("formatters saw %v, want %v", seen, want)
+	}
+	got := reopen(t, doc)
+	if text, want := strings.Join(texts(got.Body()), "\n"), "ok ok ok\n[acme]\n[acme]\n[]\n[—]\n[ACME]"; text != want {
+		t.Errorf("got %q, want %q", text, want)
+	}
+	var ps []*docx.Paragraph
+	for p := range got.Body().Paragraphs() {
+		ps = append(ps, p)
+	}
+	if r := runsByText(ps[1])["acme"]; r == nil || !isOn(r.Font().Bold()) {
+		t.Errorf("emph: no bold run in %v", runsByText(ps[1]))
+	}
+	if r := runsByText(ps[2])["acme"]; r == nil || !isOn(r.Font().Italic()) {
+		t.Errorf("emphptr: no italic run in %v", runsByText(ps[2]))
+	}
+	if r := runsByText(ps[5])["ACME"]; r == nil || !isOn(r.Font().Bold()) {
+		t.Errorf("upper | emph: no bold run in %v", runsByText(ps[5]))
 	}
 }
 

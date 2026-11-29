@@ -209,8 +209,12 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 	// Formatter names and built-in arguments are template errors: checked
 	// on every tag, rendered or not (the structure check visits them all).
 	fns := make([]Formatter, len(t.calls))
+	// custom marks the caller's formatters (Options.Funcs), which see values
+	// in the caller's own types; built-ins see adapted ones.
+	custom := make([]bool, len(t.calls))
 	bad := false
 	for i, c := range t.calls {
+		custom[i] = en.fmts.funcs[c.name] != nil
 		f, check, ok := en.fmts.lookup(c.name)
 		if !ok {
 			en.fail(loc, t, ErrUnknownFormatter, quote(c.name)+" (built in: currency, date, default, lower, number, upper)")
@@ -230,7 +234,10 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 		return nil, false
 	}
 	r := sc.lookup(t.path)
-	v, found := en.adapt(r.value), r.found
+	// v stays in the caller's types (template.Rich, not RichValue) between
+	// formatters, so the caller's formatters get values they can name and
+	// may return them; it is adapted for each built-in and once at the end.
+	v, found := r.value, r.found
 	for i, c := range t.calls {
 		if !found {
 			// Only default turns a missing value into a present one; the
@@ -240,7 +247,11 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 			}
 			continue
 		}
-		out, err := callFormatter(fns[i], v, c.args)
+		in := v
+		if !custom[i] {
+			in = en.adapt(v)
+		}
+		out, err := callFormatter(fns[i], in, c.args)
 		if err != nil {
 			en.formatFailed(loc, t, c.name+": "+err.Error())
 			return nil, false
@@ -251,7 +262,7 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 		en.missing(loc, t, r.detail)
 		return nil, false
 	}
-	return v, true
+	return en.adapt(v), true
 }
 
 // formatFailed reports a formatter that rejected its value: an error in

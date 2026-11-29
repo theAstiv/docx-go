@@ -15,6 +15,7 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 - `Remove` deletes a footnote, endnote or comment whose last reference it removes, with a removed comment's range anchors, as the structural-editing rules promised. Only the removed note's bytes change in its part. Move ranges (`w:moveFromRangeStart`/`w:moveToRangeStart`) and permission ranges (`w:permStart`) now lose their other end like bookmarks, and anchors inside text boxes are found and cleaned up too.
 - A proxy made from a removed table, row, cell, paragraph or hyperlink (a row from `Rows` or `InsertRow`, a cell paragraph, a run, a hyperlink run) no longer acts on the detached content. `Remove` returned `nil` instead of `ErrNotInDocument`, and inserts edited the removed content without error. This applied to proxies made after the removal; proxies made before it were already handled.
 - Templating: `{{#if}}` and `{{#unless}}` see a value as a value tag does. A nil `*template.Image` or `*template.Rich` was true, so `{{#if logo}}{{image logo}}{{/if}}` failed with "the image is nil" and a nil `*Rich` wrote nothing in a kept branch; both are now false, as is a `Rich` with no text. Any Go slice is a list: `{{#each}}` repeats `[]int`, `[]template.Image` and the like (it used to fail with "is not a list" while `{{#if}}` called an empty `[]int{}` true), and an empty or nil slice is false.
+- Templating: a formatter from `Options.Funcs` that returns a `template.Rich` (or `*template.Rich`) writes formatted runs; it used to fail with "a list or object cannot be written as text". Formatters from `Options.Funcs` now receive values as the data holds them (`template.Rich`, `*template.Image`, …) instead of internal types they could not name.
 
 ### Changed
 
@@ -64,7 +65,7 @@ Every document this release generates passes the OOXML schema validator (now cou
   - A linked run drops the tag run's direct colour and underline, unless the `RichRun` sets them, so it looks like a link. The Hyperlink style replaces any character style the tag had, with a warning.
   - A link where the tag already sits inside a hyperlink, or in the result of a `HYPERLINK` field, is `ErrUnsupportedLocation`; rich runs without links work there.
   - An empty rich value inserts nothing and leaves the tag's run whole. New runs do not copy the tag run's tracked formatting change, whose id must stay unique.
-  - A bad colour or an unsafe or relative URL is `ErrUnsupportedValue`. Formatters other than `default` reject a rich value (`ErrFormat`).
+  - A bad colour or an unsafe or relative URL is `ErrUnsupportedValue`. Built-in formatters other than `default` reject a rich value (`ErrFormat`).
   - It is a typed value, not markup, so data cannot inject document content. In content controls, text boxes and document properties the plain text is written, with a warning.
   - A failed `Execute` also undoes links: the relationship and the Hyperlink style it added are removed.
 - Templating: `Options.MaxCopies` bounds the paragraphs, tables and rows `{{#each}}` may copy in one `Execute` (default `DefaultMaxCopies`, 100,000; negative for no limit). Beyond it, `Execute` fails with `ErrOutputLimit` in both modes.
