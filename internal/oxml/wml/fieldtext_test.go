@@ -49,5 +49,35 @@ func TestParagraphText_Fields(t *testing.T) {
 		if got := p.Text(); got != tc.want {
 			t.Errorf("%s: Text = %q, want %q", tc.name, got, tc.want)
 		}
+		// InstrTexts hides exactly the typed w:t that Text leaves out.
+		hidden := p.InstrTexts()
+		var shown, typed string
+		for _, c := range p.Children {
+			r, ok := c.(*wml.CT_R)
+			if !ok {
+				continue
+			}
+			for _, rc := range r.Children {
+				if tx, ok := rc.(*wml.CT_Text); ok {
+					typed += tx.Content
+					if !hidden[tx] {
+						shown += tx.Content
+					}
+				}
+			}
+		}
+		if typed != "" && shown != tc.want {
+			t.Errorf("%s: w:t outside InstrTexts = %q, want %q", tc.name, shown, tc.want)
+		}
+	}
+}
+
+func TestParagraphInstrTexts_NoneIsNil(t *testing.T) {
+	var p wml.CT_P
+	if err := xml.Unmarshal([]byte(`<w:p `+textNS+`>`+fc("begin")+instr(" DATE ")+fc("separate")+run("today")+fc("end")+`</w:p>`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.InstrTexts(); got != nil {
+		t.Errorf("InstrTexts = %v, want nil", got)
 	}
 }

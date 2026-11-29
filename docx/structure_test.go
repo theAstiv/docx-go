@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -311,6 +312,41 @@ func TestInsertRow(t *testing.T) {
 	}
 	if rows(tbl)[3].IsHeader() {
 		t.Error("appended row copied the header mark")
+	}
+}
+
+// The new row copies the neighbour's formatting but not its tracked
+// changes: each revision id stays unique, and the row is not marked as
+// someone's tracked insertion (review M4).
+func TestInsertRow_DropsRevisionMarkup(t *testing.T) {
+	const rev = `w:author="A" w:date="2026-01-01T00:00:00Z"`
+	d := mustOpen(t, withDocumentXML(t, `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>`+
+		`<w:tr><w:trPr><w:trHeight w:val="500"/><w:ins w:id="101" `+rev+`/>`+
+		`<w:trPrChange w:id="102" `+rev+`><w:trPr><w:trHeight w:val="400"/></w:trPr></w:trPrChange></w:trPr>`+
+		`<w:tc><w:tcPr><w:shd w:val="clear" w:fill="D9E2F3"/><w:cellIns w:id="103" `+rev+`/>`+
+		`<w:tcPrChange w:id="104" `+rev+`><w:tcPr/></w:tcPrChange></w:tcPr>`+
+		`<w:p><w:pPr><w:jc w:val="center"/><w:rPr><w:b/><w:ins w:id="105" `+rev+`/>`+
+		`<w:rPrChange w:id="106" `+rev+`><w:rPr/></w:rPrChange></w:rPr>`+
+		`<w:pPrChange w:id="107" `+rev+`><w:pPr/></w:pPrChange></w:pPr>`+
+		`<w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`))
+	var tbl *docx.Table
+	for tb := range d.Body().Tables() {
+		tbl = tb
+	}
+	tbl.InsertRow(1, docx.RowOptions{})
+
+	doc := string(partXML(t, d, "word/document.xml"))
+	for id := 101; id <= 107; id++ {
+		re := regexp.MustCompile(`\b(\w+:)?id="` + strconv.Itoa(id) + `"`)
+		if n := len(re.FindAllString(doc, -1)); n != 1 {
+			t.Errorf("revision id %d appears %d times, want 1", id, n)
+		}
+	}
+	for _, kept := range []string{`trHeight [^>]*val="500"`, `shd [^>]*fill="D9E2F3"`, `jc [^>]*val="center"`, `b[ />]`} {
+		re := regexp.MustCompile(`<(\w+:)?` + kept)
+		if n := len(re.FindAllString(doc, -1)); n != 2 {
+			t.Errorf("%s appears %d times, want 2 (copied into the new row)", kept, n)
+		}
 	}
 }
 

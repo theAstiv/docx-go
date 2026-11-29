@@ -24,8 +24,14 @@ var defaultTextWidth = Twip(*defaultSection.PgSzW() - *defaultSection.PgMarLeft(
 
 // sectionTextWidth returns the width of one text column of a section: the
 // page width less the left, right and gutter margins, divided among its
-// text columns (w:cols). Missing page values come from DefaultSectPr.
-func sectionTextWidth(sp *wml.CT_SectPr) Twip {
+// text columns (w:cols) when columns is set. Missing page values come from
+// DefaultSectPr.
+//
+// Impossible geometry never yields a table wider than the page: when the
+// columns leave nothing, the one-column text width is used; when the
+// margins leave nothing, the page width, at most defaultTextWidth; only
+// without a usable page width does defaultTextWidth stand in.
+func sectionTextWidth(sp *wml.CT_SectPr, columns bool) Twip {
 	w, left, right := *defaultSection.PgSzW(), *defaultSection.PgMarLeft(), *defaultSection.PgMarRight()
 	var gutter int64
 	num, space, colWidths := 1, int64(720), []int64(nil)
@@ -44,17 +50,24 @@ func sectionTextWidth(sp *wml.CT_SectPr) Twip {
 		}
 		num, space, colWidths = sp.TextColumns()
 	}
-	text := w - left - right - gutter
+	full := w - left - right - gutter
+	text := full
 	switch {
+	case !columns:
 	case len(colWidths) > 0 && colWidths[0] > 0:
 		// Unequal columns: Word sizes a table to the column it is in; the
 		// first is the best guess without layout.
 		text = colWidths[0]
 	case num > 1:
-		text = (text - space*int64(num-1)) / int64(num)
+		text = (full - space*int64(num-1)) / int64(num)
 	}
-	if text > 0 {
+	switch {
+	case text > 0:
 		return Twip(text)
+	case full > 0:
+		return Twip(full)
+	case w > 0:
+		return min(Twip(w), defaultTextWidth)
 	}
 	return defaultTextWidth
 }
@@ -66,36 +79,51 @@ func sectionTextWidth(sp *wml.CT_SectPr) Twip {
 //     section);
 //   - in a table cell, the cell's width less the default cell margins: its
 //     w:tcW when that is fixed (dxa), else the width of the grid columns it
-//     spans;
-//   - in a header or footer, the first section that uses that part;
+//     spans (the whole cell width when it is no wider than the margins);
+//   - in a header or footer, the full text width (headers and footers are
+//     not laid out in text columns) of the first section that uses that
+//     part, else of the body's final section;
 //   - anywhere else, the body's final section.
 func (s *story) textWidthAt(list *[]wml.BlockElement, i int) Twip {
-	body := s.body()
-	final := defaultTextWidth
-	if body != nil {
-		final = sectionTextWidth(body.SectPr)
-	}
-	if list == nil {
-		return final
-	}
-	if s.isBody(list) {
+	if list != nil && s.isBody(list) {
 		for _, b := range (*list)[min(max(i, 0), len(*list)):] {
 			if p, ok := b.(*wml.CT_P); ok && p.PPr != nil && p.PPr.SectPr != nil {
-				return sectionTextWidth(p.PPr.SectPr)
+				return sectionTextWidth(p.PPr.SectPr, true)
 			}
 		}
-		return final
+		return s.storyWidth()
 	}
-	if loc := s.cellHolding(list); loc != nil {
-		if w := loc.width(); w > cellMargins {
-			return w - cellMargins
+	if list != nil {
+		if loc := s.cellHolding(list); loc != nil {
+			switch w := loc.width(); {
+			case w > cellMargins:
+				return w - cellMargins
+			case w > 0:
+				// A cell no wider than its margins: a table as wide as the
+				// cell overflows least.
+				return w
+			}
 		}
-		return final
 	}
-	if sp := s.sectionUsingPart(); sp != nil {
-		return sectionTextWidth(sp)
+	return s.storyWidth()
+}
+
+// storyWidth returns the width a table fills at the top level of the story
+// outside any section break: for a header or footer the full text width of
+// the section using it (or of the final section), for the body and anything
+// else the text column of the final section.
+func (s *story) storyWidth() Twip {
+	var final *wml.CT_SectPr
+	if body := s.body(); body != nil {
+		final = body.SectPr
 	}
-	return final
+	if sp, ok := s.sectionUsingPart(); ok {
+		if sp == nil {
+			sp = final
+		}
+		return sectionTextWidth(sp, false)
+	}
+	return sectionTextWidth(final, true)
 }
 
 func (s *story) body() *wml.CT_Body {
@@ -125,11 +153,11 @@ func (s *story) sections() []*wml.CT_SectPr {
 }
 
 // sectionUsingPart returns the first section that references the story's
-// part as a header or footer, or nil when the story is not one (or no
-// section references it).
-func (s *story) sectionUsingPart() *wml.CT_SectPr {
+// part as a header or footer (nil when none does), and whether the story
+// is a header or footer at all.
+func (s *story) sectionUsingPart() (*wml.CT_SectPr, bool) {
 	if s == nil || s.pkg == nil {
-		return nil
+		return nil, false
 	}
 	relID, header := "", false
 	for _, h := range s.pkg.Headers {
@@ -143,7 +171,7 @@ func (s *story) sectionUsingPart() *wml.CT_SectPr {
 		}
 	}
 	if relID == "" {
-		return nil
+		return nil, false
 	}
 	for _, sp := range s.sections() {
 		refs := sp.FooterRefs()
@@ -152,11 +180,11 @@ func (s *story) sectionUsingPart() *wml.CT_SectPr {
 		}
 		for _, r := range refs {
 			if r.RelID == relID {
-				return sp
+				return sp, true
 			}
 		}
 	}
-	return nil
+	return nil, true
 }
 
 // cellLoc is a table cell with the table and column it sits in.
@@ -208,10 +236,16 @@ func findCell(blocks []wml.BlockElement, list *[]wml.BlockElement) *cellLoc {
 			if !ok {
 				continue
 			}
-			col := 0
+			col := gridBeforeOf(row)
 			for _, c := range row.Children {
 				cell, ok := c.(*wml.CT_Tc)
 				if !ok {
+					if rc, ok := c.(*wml.RawTableCell); ok {
+						// Cells in a content control or custom XML element
+						// take grid columns too; row-level markup covers 0.
+						n := rc.GridColumns()
+						col += min(gridCount(&n, 0), maxGridColumns)
+					}
 					continue
 				}
 				if &cell.Children == list {
@@ -228,8 +262,22 @@ func findCell(blocks []wml.BlockElement, list *[]wml.BlockElement) *cellLoc {
 }
 
 // maxGridColumns is the most columns a Word table can have; a w:gridSpan
-// beyond it (only a broken or hostile document has one) is clamped to it.
-const maxGridColumns = 63
+// or w:gridBefore beyond it (only a broken or hostile document has one) is
+// clamped to it.
+const maxGridColumns = wml.MaxGridColumns
+
+// gridBeforeOf returns the grid columns a row skips before its first cell
+// (w:gridBefore), between 0 and maxGridColumns.
+func gridBeforeOf(row *wml.CT_Tr) int {
+	if row.TrPr == nil {
+		return 0
+	}
+	if n := row.TrPr.GridBefore(); n != nil && *n >= maxGridColumns {
+		return maxGridColumns
+	}
+	// gridCount bounds the conversion (the form CodeQL accepts, PR #35).
+	return min(gridCount(row.TrPr.GridBefore(), 0), maxGridColumns)
+}
 
 // gridSpanOf returns how many grid columns a cell covers: its w:gridSpan,
 // at least 1 and at most maxGridColumns.

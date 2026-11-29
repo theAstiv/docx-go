@@ -14,6 +14,7 @@ type Snapshot struct {
 	contentTypes ContentTypes
 	parts        map[string][]byte
 	rels         map[string]Rels
+	badRels      map[string]badRels
 }
 
 // Snapshot records the package's current state.
@@ -22,6 +23,7 @@ func (p *Package) Snapshot() *Snapshot {
 		contentTypes: copyContentTypes(p.ContentTypes),
 		parts:        maps.Clone(p.parts),
 		rels:         make(map[string]Rels, len(p.rels)),
+		badRels:      maps.Clone(p.badRels),
 	}
 	for k, r := range p.rels {
 		s.rels[k] = Rels{entries: slices.Clone(r.entries), nextID: r.nextID}
@@ -36,6 +38,10 @@ func (p *Package) Snapshot() *Snapshot {
 func (p *Package) Restore(s *Snapshot) {
 	*p.ContentTypes = copyContentTypes(&s.contentTypes)
 	p.parts = maps.Clone(s.parts)
+	// The malformed relationships parts go back with their bytes in parts:
+	// without them RelsErr would forget them, and replacing the set again
+	// would leave the bytes to be saved beside it under the same name.
+	p.badRels = maps.Clone(s.badRels)
 	for k := range p.rels {
 		if _, ok := s.rels[k]; !ok {
 			delete(p.rels, k)

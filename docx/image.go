@@ -22,11 +22,16 @@ const maxImageBytes = 64 << 20
 // emuPerPixel converts pixels to EMU at the default 96 DPI.
 const emuPerPixel = 914400 / 96
 
+// maxExtent is the largest ST_PositiveCoordinate (ECMA-376 20.1.10.42), the
+// type of an inline picture's wp:extent and a:ext sizes: about 745 km.
+const maxExtent = 27273042316900
+
 // Errors returned by Run.AddImage. Test with errors.Is.
 var (
 	// ErrUnsupportedImage reports image data that is not PNG, JPEG or GIF.
 	ErrUnsupportedImage = errors.New("docx: unsupported image format")
-	// ErrInvalidImageSize reports a negative width or height.
+	// ErrInvalidImageSize reports a negative width or height, or a displayed
+	// size above the schema maximum of 27,273,042,316,900 EMU.
 	ErrInvalidImageSize = errors.New("docx: invalid image size")
 	// ErrImageTooLarge reports image data above the 64 MiB limit.
 	ErrImageTooLarge = errors.New("docx: image too large")
@@ -36,7 +41,8 @@ var (
 type ImageOptions struct {
 	// Width and Height set the displayed size. If both are zero the image is
 	// shown at its pixel size at 96 DPI. If only one is set the other follows
-	// from the image's aspect ratio.
+	// from the image's aspect ratio. A resulting size above 27,273,042,316,900
+	// EMU (the schema maximum) is ErrInvalidImageSize.
 	Width, Height EMU
 	// AltText describes the image for screen readers. It is written even when
 	// empty (an empty description marks the image decorative); Validate flags
@@ -134,7 +140,7 @@ func displaySize(pxW, pxH int64, opts ImageOptions) (cx, cy int64, err error) {
 	case w == 0:
 		w = scaleRound(h, pxW, pxH)
 	}
-	if w <= 0 || h <= 0 {
+	if w <= 0 || h <= 0 || w > maxExtent || h > maxExtent {
 		return 0, 0, fmt.Errorf("%w: %d x %d EMU", ErrInvalidImageSize, w, h)
 	}
 	return w, h, nil
@@ -185,10 +191,10 @@ func (i *Image) Size() (width, height EMU) {
 	return EMU(cx), EMU(cy)
 }
 
-// SetSize sets the displayed width and height. Both must be positive; other
-// values are ignored.
+// SetSize sets the displayed width and height. Both must be positive and at
+// most 27,273,042,316,900 EMU (the schema maximum); other values are ignored.
 func (i *Image) SetSize(width, height EMU) {
-	if width <= 0 || height <= 0 {
+	if width <= 0 || height <= 0 || width > maxExtent || height > maxExtent {
 		return
 	}
 	i.d.SetExtentEMU(int64(width), int64(height))

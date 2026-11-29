@@ -132,6 +132,56 @@ func TestReplace_Fields(t *testing.T) {
 	}
 }
 
+// A field nested in another field's instruction ({ IF { MERGEFIELD x } … })
+// has a result Paragraph.Text() does not show; Replace must not search it
+// either, so Count and Skipped agree with the visible text (review M11).
+func TestReplace_NestedFieldInInstruction(t *testing.T) {
+	nested := func(outerResult string) string {
+		return `<w:p` + nsDecl + `>` +
+			`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> IF </w:instrText></w:r>` +
+			`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> MERGEFIELD x </w:instrText></w:r>` +
+			`<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Hello</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>` +
+			`<w:r><w:instrText xml:space="preserve"> = "a" "Hello" "b" </w:instrText></w:r>` +
+			`<w:r><w:fldChar w:fldCharType="separate"/></w:r>` + outerResult +
+			`<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`
+	}
+	hiddenResult := func(d *docx.Document) string {
+		var b strings.Builder
+		for r := range paras(d)[0].Runs() {
+			b.WriteString(r.Text())
+		}
+		return b.String()
+	}
+
+	// A visible match in the outer result: only it is replaced.
+	d := injectIntoBody(t, docx.New(), nested(`<w:r><w:t>Hello world</w:t></w:r>`))
+	if got := paras(d)[0].Text(); got != "Hello world" {
+		t.Fatalf("Text = %q", got)
+	}
+	res := d.Replace("Hello", "Bye", docx.ReplaceOptions{})
+	if res.Count != 1 || len(res.Skipped) != 0 {
+		t.Errorf("result = %+v, want 1 replaced, none skipped", res)
+	}
+	if got := paras(d)[0].Text(); got != "Bye world" {
+		t.Errorf("Text = %q, want %q", got, "Bye world")
+	}
+	if got := hiddenResult(d); !strings.Contains(got, "Hello") {
+		t.Errorf("run text %q: the nested result in the instruction was rewritten", got)
+	}
+
+	// A visible match split by a bookmark: it is skipped, and the hidden
+	// nested result does not stand in for it.
+	d = injectIntoBody(t, docx.New(), nested(`<w:r><w:t>Hel</w:t></w:r><w:bookmarkStart w:id="9" w:name="b"/>`+
+		`<w:r><w:t>lo</w:t></w:r><w:bookmarkEnd w:id="9"/>`))
+	res = d.Replace("Hello", "Bye", docx.ReplaceOptions{})
+	if res.Count != 0 || len(res.Skipped) != 1 || res.Skipped[0].Count != 1 || res.Skipped[0].Text != "Hello" {
+		t.Errorf("result = %+v, want 0 replaced, 1 skipped in %q", res, "Hello")
+	}
+	if got := hiddenResult(d); strings.Contains(got, "Bye") {
+		t.Errorf("run text %q: the nested result in the instruction was rewritten", got)
+	}
+}
+
 func TestParagraphReplace_Scoped(t *testing.T) {
 	d := threeParas()
 	ps := paras(d)
