@@ -53,17 +53,27 @@ func (o *OnOffValue) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error 
 
 	val := attrVal(start.Attr, "val")
 	if val != "" {
-		switch strings.ToLower(val) {
-		case "1", "true", "on":
-			o.True = true
-		case "0", "false", "off":
-			o.True = false
-		default:
+		on, ok := ParseOnOff(val)
+		if !ok {
 			return fmt.Errorf("onoff: unknown val %q on <%s>", val, start.Name.Local)
 		}
+		o.True = on
 	}
 	// Consume the (empty) element.
 	return d.Skip()
+}
+
+// ParseOnOff reads an ST_OnOff lexical value: 1, true or on (any case) is
+// on; 0, false or off is off. ok is false for any other value, including "".
+// Use it for ST_OnOff attributes as well as CT_OnOff's w:val.
+func ParseOnOff(val string) (on, ok bool) {
+	switch strings.ToLower(val) {
+	case "1", "true", "on":
+		return true, true
+	case "0", "false", "off":
+		return false, true
+	}
+	return false, false
 }
 
 // MarshalXML emits the CT_OnOff element.  If not Set, it emits nothing.

@@ -56,7 +56,9 @@ type ReplaceSkip struct {
 // library does not model (content controls, tracked insertions, smart
 // tags), or when it lies in a table of contents, which Word rebuilds when
 // fields update. Those matches are reported in ReplaceResult.Skipped.
-// Field results are replaced; field instructions are not searched.
+// Field results are replaced; field instructions are not searched, nor is a
+// field nested in another field's instruction ({ IF { MERGEFIELD x } … }),
+// whose result Paragraph.Text does not show either.
 func (d *Document) Replace(old, new string, opts ReplaceOptions) ReplaceResult {
 	var r replacer
 	if !r.init(old, new, opts) {
@@ -178,10 +180,24 @@ func (r *replacer) skipRaw(node any, part string) {
 // paragraph replaces in p and reports the matches of its visible text that
 // were not replaced.
 func (r *replacer) paragraph(p *wml.CT_P, part string, skip textmerge.SkipSet) {
-	text := p.Text()
+	// One walk gives the visible text and the w:t nodes it hides.
+	text, hidden := p.TextAndInstrTexts()
 	want := r.count(text)
 	if want == 0 {
 		return
+	}
+	// Text in an open field's instruction (a field nested there, as in
+	// { IF { MERGEFIELD x } … }) is not in p.Text(), so it is not searched
+	// either: it becomes a boundary like a table of contents. The w:t nodes
+	// are this paragraph's own, so adding them to the container's set
+	// affects no other paragraph.
+	if hidden != nil {
+		if skip == nil {
+			skip = textmerge.SkipSet{}
+		}
+		for t := range hidden {
+			skip[t] = true
+		}
 	}
 	before := r.res.Count
 	r.inlines(&p.Children, skip)

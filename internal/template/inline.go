@@ -197,7 +197,7 @@ func (en *engine) warnRemovedReferences(stories [][]wml.BlockElement) {
 		}
 	}
 	for _, b := range en.removedBookmarks {
-		if refs[b.name] {
+		if refs[wml.FoldBookmarkName(b.name)] {
 			en.warn(b.loc, b.open, fmt.Sprintf("removed bookmark %q, which a cross-reference or internal link points at; "+
 				"Word shows \"Error! Reference source not found.\" there", b.name))
 		}

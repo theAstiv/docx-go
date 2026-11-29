@@ -68,6 +68,58 @@ func (r *RawTableCell) UnmarshalXML(d *xml.Decoder, start xml.StartElement) erro
 	return r.E.UnmarshalXML(d, start)
 }
 
+// MaxGridColumns is the most grid columns a Word table can have.
+const MaxGridColumns = 63
+
+// GridColumns returns how many grid columns the cells inside r cover: the
+// w:gridSpan (at least 1) of every w:tc it wraps, such as the cells of a
+// cell-level content control or custom XML element, summed and clamped to
+// MaxGridColumns. Row-level markup that holds no cell (a bookmark) covers 0.
+func (r *RawTableCell) GridColumns() int64 {
+	if r == nil || r.E == nil {
+		return 0
+	}
+	if r.E.QName == ns.Qn("w:tc") {
+		return rawTcSpan(r.E)
+	}
+	return rawCellColumns(r.E)
+}
+
+// rawCellColumns sums the spans of the w:tc elements below re, not looking
+// inside a cell (a nested table's cells are not the row's).
+func rawCellColumns(re *raw.RawElement) int64 {
+	var n int64
+	for _, k := range rawKids(re) {
+		if n >= MaxGridColumns {
+			break
+		}
+		if k.QName == ns.Qn("w:tc") {
+			n += rawTcSpan(k)
+		} else {
+			n += rawCellColumns(k)
+		}
+	}
+	return min(n, MaxGridColumns)
+}
+
+// rawTcSpan returns the w:gridSpan of a raw w:tc, between 1 and
+// MaxGridColumns.
+func rawTcSpan(tc *raw.RawElement) int64 {
+	pr := rawFindChild(rawKids(tc), ns.Qn("w:tcPr"))
+	if pr == nil {
+		return 1
+	}
+	gs := rawFindChild(rawKids(pr), ns.Qn("w:gridSpan"))
+	if gs == nil {
+		return 1
+	}
+	v := parseInt64Ptr(attrNS(gs.Attrs, ns.W, "val"))
+	if v == nil || *v < 1 {
+		return 1
+	}
+	return min(*v, MaxGridColumns)
+}
+
 // ── CT_Tbl ────────────────────────────────────────────────────────────────
 
 // CT_Tbl is the w:tbl element.
@@ -387,6 +439,14 @@ func (p *CT_TrPr) IsHeader() *bool { return rawGetOnOff(p.raw, ns.Qn("w:tblHeade
 // SetHeader marks or unmarks the row as a repeating table header.
 func (p *CT_TrPr) SetHeader(b *bool) { rawSetOnOff(&p.raw, ns.Qn("w:tblHeader"), b) }
 
+// RemoveRevision removes the tracked changes (w:ins, w:del, w:trPrChange),
+// whose w:id must be unique in the document: a copy of these properties put
+// on a new row must neither repeat the ids nor mark the row as a tracked
+// insertion or deletion.
+func (p *CT_TrPr) RemoveRevision() {
+	rawRemoveAll(&p.raw, ns.Qn("w:ins"), ns.Qn("w:del"), ns.Qn("w:trPrChange"))
+}
+
 // MarshalXML emits <w:trPr>.
 func (p *CT_TrPr) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	start.Name = ns.Qn("w:trPr")
@@ -556,6 +616,13 @@ func (p *CT_TcPr) Width() int64 {
 		return w.W
 	}
 	return 0
+}
+
+// RemoveRevision removes the tracked changes (w:cellIns, w:cellDel,
+// w:cellMerge, w:tcPrChange), whose w:id must be unique in the document,
+// as CT_TrPr.RemoveRevision does for rows.
+func (p *CT_TcPr) RemoveRevision() {
+	rawRemoveAll(&p.raw, ns.Qn("w:cellIns"), ns.Qn("w:cellDel"), ns.Qn("w:cellMerge"), ns.Qn("w:tcPrChange"))
 }
 
 // MarshalXML emits <w:tcPr>.

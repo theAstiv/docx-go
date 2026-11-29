@@ -236,6 +236,7 @@ func TestImage_Errors(t *testing.T) {
 		{"bad data", []string{"{{image p}}"}, map[string]any{"p": template.Image{Data: []byte("nope"), AltText: "x"}}, template.ErrUnsupportedValue},
 		{"svg", []string{"{{image p}}"}, map[string]any{"p": template.Image{Data: []byte("<svg/>"), AltText: "x"}}, template.ErrUnsupportedValue},
 		{"negative size", []string{"{{image p}}"}, map[string]any{"p": template.Image{Data: good, Width: -1, AltText: "x"}}, template.ErrUnsupportedValue},
+		{"size above the schema maximum", []string{"{{image p}}"}, map[string]any{"p": template.Image{Data: good, Width: 1 << 60, AltText: "x"}}, template.ErrUnsupportedValue},
 		{"nil pointer", []string{"{{image p}}"}, map[string]any{"p": (*template.Image)(nil)}, template.ErrUnsupportedValue},
 		{"image in a value tag", []string{"{{p}}"}, map[string]any{"p": template.Image{Data: good, AltText: "x"}}, template.ErrUnsupportedValue},
 		{"missing key", []string{"{{image p}}"}, map[string]any{}, template.ErrMissingKey},

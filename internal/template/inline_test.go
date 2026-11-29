@@ -64,6 +64,10 @@ func TestInline_RemovedBookmarkReferences(t *testing.T) {
 			`<w:r><w:instrText>REF t</w:instrText></w:r><w:r><w:instrText xml:space="preserve">gt \h </w:instrText></w:r>` +
 			`<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>b</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`, true},
 		{"simple PAGEREF", `<w:p><w:fldSimple w:instr=" PAGEREF tgt \h "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`, true},
+		// Word compares bookmark names case-insensitively.
+		{"REF switch first, other case", `<w:p><w:fldSimple w:instr=" REF \h TGT "><w:r><w:t>b</w:t></w:r></w:fldSimple></w:p>`, true},
+		{"HYPERLINK field location", `<w:p><w:fldSimple w:instr=" HYPERLINK \l &quot;tgt&quot; "><w:r><w:t>b</w:t></w:r></w:fldSimple></w:p>`, true},
+		{"bare bookmark field", `<w:p><w:fldSimple w:instr=" Tgt \h "><w:r><w:t>b</w:t></w:r></w:fldSimple></w:p>`, true},
 		{"no reference", `<w:p><w:hyperlink w:anchor="other"><w:r><w:t>see</w:t></w:r></w:hyperlink></w:p>`, false},
 	}
 	for _, c := range cases {

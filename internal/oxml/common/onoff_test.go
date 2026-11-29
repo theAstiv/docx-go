@@ -169,6 +169,22 @@ func TestOnOff_FromBool_Nil(t *testing.T) {
 	}
 }
 
+func TestParseOnOff(t *testing.T) {
+	cases := []struct {
+		in     string
+		on, ok bool
+	}{
+		{"1", true, true}, {"true", true, true}, {"True", true, true}, {"on", true, true}, {"On", true, true}, {"ON", true, true},
+		{"0", false, true}, {"false", false, true}, {"False", false, true}, {"off", false, true}, {"Off", false, true},
+		{"", false, false}, {"yes", false, false}, {" 1", false, false},
+	}
+	for _, c := range cases {
+		if on, ok := common.ParseOnOff(c.in); on != c.on || ok != c.ok {
+			t.Errorf("ParseOnOff(%q) = %v, %v; want %v, %v", c.in, on, ok, c.on, c.ok)
+		}
+	}
+}
+
 func TestOnOff_FromBool_True(t *testing.T) {
 	tr := true
 	v := common.FromBool(&tr)

@@ -69,7 +69,7 @@ func lexTags(s string) (tags []tag, bad []badTag) {
 			return tags, bad
 		}
 		start := pos + i
-		j := strings.Index(s[start+2:], "}}")
+		j := closingBraces(s[start+2:])
 		if j < 0 {
 			b := badTag{start: start, end: len(s), text: printable(s[start:]),
 				err: ErrMalformedTag, detail: `no closing "}}"`}
@@ -110,6 +110,40 @@ func lexTags(s string) (tags []tag, bad []badTag) {
 	}
 }
 
+// closingBraces returns the index in s (the text after a tag's "{{") of the "}}"
+// that closes the tag, or -1 if there is none. A "}}" inside a quoted
+// formatter argument does not close it: {{x | default "}}"}}. Quotes count
+// only after the first "|", where arguments are; before it they are not
+// valid anyway, and an apostrophe in a mistyped tag ({{it's}}) must not
+// run on into the text after it. A quote that does not close before the
+// end of s, a "{{" or a barrier (a tag cannot span either) falls back to
+// the first "}}", so the tag is reported as an unclosed quote and the tags
+// after it are still found.
+func closingBraces(s string) int {
+	pipe := false
+	var closer string
+	for i, c := range s {
+		switch {
+		case closer != "":
+			switch {
+			case strings.ContainsRune(closer, c):
+				closer = ""
+			case c == barrierBoundary || c == barrierBreak || strings.HasPrefix(s[i:], "{{"):
+				return strings.Index(s, "}}")
+			}
+		case strings.HasPrefix(s[i:], "}}"):
+			return i
+		case c == '|':
+			pipe = true
+		case pipe:
+			if q, ok := closingQuote[c]; ok {
+				closer = q
+			}
+		}
+	}
+	return strings.Index(s, "}}")
+}
+
 // parseTagBody parses what sits between "{{" and "}}". It returns a non-empty
 // detail when the body is invalid.
 func parseTagBody(body string) (tag, string) {
@@ -148,7 +182,9 @@ func parseTagBody(body string) (tag, string) {
 			t.kind = tagElse
 			return t, ""
 		}
-		if rest, ok := strings.CutPrefix(b, "image "); ok {
+		// "image" is a keyword only before a path: {{image}} and
+		// {{image | upper}} are the value of a data key named image.
+		if rest, ok := strings.CutPrefix(b, "image "); ok && !strings.HasPrefix(strings.TrimSpace(rest), "|") {
 			rest = strings.TrimSpace(rest)
 			if strings.Contains(rest, "|") {
 				return t, formattersOnlyInValues
@@ -177,9 +213,26 @@ type call struct {
 	args []any
 }
 
-// closingQuote maps each opening quote to the quote that closes it. Word
-// turns typed straight quotes into curly ones, so both count.
-var closingQuote = map[rune]rune{'"': '"', '\'': '\'', '“': '”', '‘': '’'}
+// closingQuote maps each opening quote to the quotes that close it. Word
+// turns typed straight quotes into the quotes of the document's language,
+// so all of these count: English “…” ‘…’, German „…“ ‚…‘, Polish and
+// Hungarian „…”, French «…» ‹…›, Swiss and Danish »…« ›…‹, Swedish and
+// Finnish ”…” ’…’.
+var closingQuote = map[rune]string{
+	'"': `"`, '\'': `'`,
+	'“': "”", '‘': "’",
+	'„': "“”", '‚': "‘’",
+	'«': "»", '»': "«", '‹': "›", '›': "‹",
+	'”': "”", '’': "’",
+}
+
+// isGuillemet reports whether r is a French-style quote, inside which Word
+// types a no-break space (« texte »).
+func isGuillemet(r rune) bool { return r == '«' || r == '»' || r == '‹' || r == '›' }
+
+// isNoBreakSpace reports whether r is the no-break space (U+00A0) or the
+// narrow no-break space (U+202F) Word puts inside guillemets.
+func isNoBreakSpace(r rune) bool { return r == ' ' || r == ' ' }
 
 // parseValueBody parses "path | name arg … | name arg …". It returns a
 // non-empty detail when the body is invalid.
@@ -206,12 +259,12 @@ func parseValueBody(b string) (path string, calls []call, detail string) {
 func splitPipes(s string) ([]string, string) {
 	var segs []string
 	start := 0
-	var closer rune
+	var closer string
 	for i, c := range s {
 		switch {
-		case closer != 0:
-			if c == closer {
-				closer = 0
+		case closer != "":
+			if strings.ContainsRune(closer, c) {
+				closer = ""
 			}
 		case c == '|':
 			segs = append(segs, s[start:i])
@@ -222,7 +275,7 @@ func splitPipes(s string) ([]string, string) {
 			}
 		}
 	}
-	if closer != 0 {
+	if closer != "" {
 		return nil, "unclosed quote"
 	}
 	return append(segs, s[start:]), ""
@@ -251,12 +304,17 @@ func parseCall(seg string) (call, string) {
 		}
 		open, size := utf8.DecodeRuneInString(rest)
 		if q, ok := closingQuote[open]; ok {
-			n := strings.IndexRune(rest[size:], q)
+			n := strings.IndexAny(rest[size:], q)
 			if n < 0 {
 				return call{}, "unclosed quote" // splitPipes rejects this first
 			}
-			c.args = append(c.args, rest[size:size+n])
-			rest = rest[size+n+utf8.RuneLen(q):]
+			arg := rest[size : size+n]
+			if isGuillemet(open) {
+				arg = strings.TrimFunc(arg, isNoBreakSpace)
+			}
+			c.args = append(c.args, arg)
+			_, qsize := utf8.DecodeRuneInString(rest[size+n:])
+			rest = rest[size+n+qsize:]
 			if rest != "" {
 				if r, _ := utf8.DecodeRuneInString(rest); !unicode.IsSpace(r) {
 					return call{}, "arguments of " + c.name + " must be separated by spaces"
