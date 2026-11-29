@@ -208,11 +208,11 @@ func (en *engine) text(v any, t tag, loc Location) string {
 func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 	// Formatter names and built-in arguments are template errors: checked
 	// on every tag, rendered or not (the structure check visits them all).
+	bad := en.outsideLoop(t, sc, loc)
 	fns := make([]Formatter, len(t.calls))
 	// custom marks the caller's formatters (Options.Funcs), which see values
 	// in the caller's own types; built-ins see adapted ones.
 	custom := make([]bool, len(t.calls))
-	bad := false
 	for i, c := range t.calls {
 		custom[i] = en.fmts.funcs[c.name] != nil
 		f, check, ok := en.fmts.lookup(c.name)
@@ -271,6 +271,20 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 		return nil, false
 	}
 	return en.adapt(v), true
+}
+
+// outsideLoop reports a tag whose path is relative to the current {{#each}}
+// item ({{.name}}, {{.}}, {{#if .x}}) but that sits outside every loop. That
+// is a template error, not a missing key: the structure check visits every
+// tag with its loop scope, so it is reported in both modes whatever the
+// data renders.
+func (en *engine) outsideLoop(t tag, sc *scope, loc Location) bool {
+	if sc.inLoop || !strings.HasPrefix(t.path, ".") {
+		return false
+	}
+	en.fail(loc, t, ErrUnsupportedLocation, t.path+" names a field of the current {{#each}} item, "+
+		"but the tag is outside every loop; start the path at the root data")
+	return true
 }
 
 // nextDefault returns the index of the first default formatter at or after

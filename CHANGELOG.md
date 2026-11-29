@@ -21,6 +21,7 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 ### Changed
 
 - Templating: block tags nest at most 100 deep (paragraph and row ranges together, through table cells). Deeper nesting fails with `ErrOutputLimit` in both modes.
+- Templating: a `.` path outside every `{{#each}}` (`{{.name}}`, `{{.}}`, `{{#if .x}}`, `{{image .logo}}`) is a template error, `ErrUnsupportedLocation`, in both modes. **A template with such a tag now fails even if the branch holding it is not rendered.** It used to be a missing key (an error in Strict mode, a warning and empty text in Lenient mode), and only when the data rendered it, contrary to "template errors no longer depend on the data". This applies everywhere tags are filled: the body, tables, headers, footers, content controls, text boxes and document properties.
 - `Open` checks the root element of the main document, styles, settings, numbering, header and footer parts, and refuses the wrong one with `ErrMalformedPart`. Strict OOXML parts (`purl.oclc.org` namespaces), which docx-go does not support, now fail to open.
 
 ## v0.5.0: templating 2

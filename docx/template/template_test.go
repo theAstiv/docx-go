@@ -230,8 +230,9 @@ func TestExecute_ValueTypes(t *testing.T) {
 func TestExecute_RelativePathOutsideLoop(t *testing.T) {
 	doc := docx.New()
 	doc.Body().AddParagraph().AddRun("{{.field}}")
-	if _, err := template.Execute(doc, map[string]any{}, template.Options{}); !errors.Is(err, template.ErrMissingKey) {
-		t.Errorf("err = %v, want ErrMissingKey", err)
+	// A template error since v0.5.1, not a missing key (TestDotPathOutsideLoop).
+	if _, err := template.Execute(doc, map[string]any{}, template.Options{}); !errors.Is(err, template.ErrUnsupportedLocation) {
+		t.Errorf("err = %v, want ErrUnsupportedLocation", err)
 	}
 }
 

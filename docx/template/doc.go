@@ -9,7 +9,9 @@
 //	{{#if flag}} … {{else}} … {{/if}}   the else branch replaces the block when it is dropped
 //
 // Inside {{#each}}, {{.field}} refers to a field of the current item and
-// {{.}} to the item itself. Data is JSON-shaped (map[string]any).
+// {{.}} to the item itself. Outside every loop such a tag is a template
+// error (ErrUnsupportedLocation, in both modes, even in a branch the data
+// drops). Data is JSON-shaped (map[string]any).
 //
 // {{else}} works in all three blocks. In {{#each}} it renders once, with the
 // outer data, when the list is empty, null or (only when an else is present)

@@ -36,7 +36,9 @@ var (
 	// ErrSectionBreakInBlock: a block range contains a section break.
 	ErrSectionBreakInBlock = itemplate.ErrSectionBreakInBlock
 	// ErrUnsupportedLocation: a tag where it cannot be filled, such as a
-	// block tag inside a content control.
+	// block tag inside a content control, or a "." path ({{.name}},
+	// {{#if .x}}) outside every {{#each}}. It fails in both modes, even in a
+	// branch the data drops.
 	ErrUnsupportedLocation = itemplate.ErrUnsupportedLocation
 	// ErrUnknownFormatter: a tag pipes its value through a formatter that is
 	// neither built in nor in Options.Funcs. It fails in both modes.

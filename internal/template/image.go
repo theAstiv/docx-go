@@ -51,7 +51,7 @@ func (en *engine) image(t tag, sc *scope, loc Location) (*wml.CT_Drawing, bool) 
 		en.fail(loc, t, ErrUnsupportedLocation, "image tags are not supported "+rawLocation)
 		return nil, false
 	}
-	if en.check {
+	if en.outsideLoop(t, sc, loc) || en.check {
 		return nil, false
 	}
 	r := sc.lookup(t.path)

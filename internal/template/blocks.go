@@ -528,6 +528,9 @@ func (en *engine) expandBlockRange(blocks []wml.BlockElement, pl *blockPlan, bas
 		}
 		return en.expandPlanned(blocks[sp.els-base+1:j], pl, sp.els+1, sc, out)
 	}
+	if en.outsideLoop(open, sc, loc) && !en.check {
+		return out // Execute fails; the check visits the branches
+	}
 	if en.check {
 		markers := []*wml.CT_P{blockParagraph(blocks[i]), blockParagraph(blocks[j])}
 		if sp.hasElse() {
@@ -712,6 +715,9 @@ func (en *engine) expandRowRange(rows []wml.TableRowElement, rlocs []Location, k
 			return out
 		}
 		return en.expandRows(rows[sp.els:j+1], rlocs[sp.els:j+1], sc, out)
+	}
+	if en.outsideLoop(open, sc, rlocs[k]) && !en.check {
+		return out // Execute fails; the check visits the branches
 	}
 	if en.check {
 		var elseRows []wml.TableRowElement

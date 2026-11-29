@@ -211,6 +211,71 @@ func TestFormatters_DefaultDoesNotHideBadValues(t *testing.T) {
 	}
 }
 
+// A "." path outside every {{#each}} is a template error (review L9): it
+// fails in both modes, wherever the tag is, whether or not the data renders
+// it, and is reported once.
+func TestDotPathOutsideLoop(t *testing.T) {
+	cases := []struct {
+		name  string
+		build func(doc *docx.Document)
+	}{
+		{"value", func(d *docx.Document) { paras(d, "{{.name}}") }},
+		{"item", func(d *docx.Document) { paras(d, "a {{.}} b") }},
+		{"dropped branch", func(d *docx.Document) { paras(d, "{{#if x}}", "{{.name}}", "{{/if}}") }},
+		{"rendered branch", func(d *docx.Document) { paras(d, "{{#if yes}}", "{{.name}}", "{{/if}}") }},
+		{"else branch", func(d *docx.Document) { paras(d, "{{#if yes}}", "a", "{{else}}", "{{.name}}", "{{/if}}") }},
+		{"with formatters", func(d *docx.Document) { paras(d, "{{#if x}}", `{{.n | number 2 | default "—"}}`, "{{/if}}") }},
+		{"image", func(d *docx.Document) { paras(d, "{{#if x}}", "{{image .logo}}", "{{/if}}") }},
+		{"paragraph condition", func(d *docx.Document) { paras(d, "{{#if .x}}", "a", "{{/if}}") }},
+		{"unless", func(d *docx.Document) { paras(d, "{{#unless .x}}", "a", "{{/unless}}") }},
+		{"loop list", func(d *docx.Document) { paras(d, "{{#each .items}}", "a", "{{/each}}") }},
+		{"inline condition", func(d *docx.Document) { paras(d, "x {{#if .x}}a{{else}}b{{/if}} y") }},
+		{"nested in dropped inline", func(d *docx.Document) { paras(d, "x {{#if x}}{{#if .y}}a{{/if}}{{/if}} y") }},
+		{"row range", func(d *docx.Document) { table(d, [][]string{{"{{#if .x}}a", "b{{/if}}"}}) }},
+		{"cell", func(d *docx.Document) { table(d, [][]string{{"{{#if x}}", "b{{/if}}"}, {"{{.c}}", "d"}}) }},
+		{"header", func(d *docx.Document) {
+			paras(d, "body")
+			d.LastSection().SetHeader(docx.HeaderDefault).AddParagraph().AddRun("{{.h}}")
+		}},
+		{"core properties", func(d *docx.Document) {
+			paras(d, "body")
+			d.CoreProperties().SetTitle("{{.title}}")
+		}},
+	}
+	for _, c := range cases {
+		for _, mode := range []template.Mode{template.Strict, template.Lenient} {
+			t.Run(fmt.Sprintf("%s/%v", c.name, mode), func(t *testing.T) {
+				doc := docx.New()
+				c.build(doc)
+				_, err := template.Execute(doc, map[string]any{"yes": true}, template.Options{Mode: mode})
+				var te *template.Error
+				if !errors.As(err, &te) {
+					t.Fatalf("err = %v, want a *template.Error", err)
+				}
+				if len(te.Issues) != 1 || !errors.Is(te.Issues[0].Err, template.ErrUnsupportedLocation) ||
+					errors.Is(te.Issues[0].Err, template.ErrMissingKey) {
+					t.Errorf("issues = %v, want one ErrUnsupportedLocation", te.Issues)
+				}
+			})
+		}
+	}
+}
+
+// "." paths inside loops are still fine, nested loops and loop-relative
+// lists included.
+func TestDotPathInsideLoop(t *testing.T) {
+	doc := docx.New()
+	paras(doc, "{{#each groups}}", "{{#if .show}}", "{{.name}}:", "{{#each .items}}", "{{.}} {{#if .}}+{{/if}}", "{{/each}}",
+		"{{/if}}", "{{/each}}")
+	mustExecute(t, doc, map[string]any{"groups": []any{
+		map[string]any{"show": true, "name": "g", "items": []any{"a"}},
+		map[string]any{"show": false},
+	}})
+	if got, want := bodyText(t, doc), "g:\na +"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // A typed slice of images repeats a picture per item.
 func TestConditions_ImageSlice(t *testing.T) {
 	img := template.Image{Data: pngBytes(t, 2, 2, color.Black), AltText: "x"}
