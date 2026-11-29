@@ -96,6 +96,16 @@ func TestBuiltinFormatters(t *testing.T) {
 		{"date", "2026-03-04T15:06:07+05:30", []any{"15:04 -07:00"}, "15:06 +05:30"},
 		{"date", "2026-03-04T15:06:07.123456Z", []any{"05.000"}, "07.123"},
 		{"date", ts, []any{"Jan 2"}, "Mar 4"},
+		// RFC 3339 forms date used to refuse (review L8): a space for "T"
+		// (RFC 3339 §5.6 allows it), lowercase "t" and "z", *time.Time.
+		{"date", "2026-03-04 15:06:07", []any{"2006-01-02 15:04:05"}, "2026-03-04 15:06:07"},
+		{"date", "2026-03-04 15:06:07Z", []any{"15:04 MST"}, "15:06 UTC"},
+		{"date", "2026-03-04 15:06:07+05:30", []any{"15:04 -07:00"}, "15:06 +05:30"},
+		{"date", "2026-03-04t15:06:07z", []any{"2006-01-02 15:04 MST"}, "2026-03-04 15:06 UTC"},
+		{"date", "2026-03-04t15:06:07.25z", []any{"05.00"}, "07.25"},
+		{"date", "2026-03-04t15:06:07", []any{"15:04"}, "15:06"},
+		{"date", " 2026-03-04 15:06:07 ", []any{"15:04"}, "15:06"},
+		{"date", &ts, []any{"Jan 2"}, "Mar 4"},
 	}
 	for _, c := range cases {
 		b := builtins[c.name]
@@ -129,6 +139,9 @@ func TestBuiltinFormatters_ValueErrors(t *testing.T) {
 		{"currency", []any{1.0}, []any{"€"}, "not a number"},
 		{"date", "04/03/2026", []any{"2006"}, "not an RFC 3339"},
 		{"date", 5.0, []any{"2006"}, "not a date"},
+		{"date", "2026-03-04x15:06:07", []any{"2006"}, "not an RFC 3339"},
+		{"date", "2026-03-04  15:06:07", []any{"2006"}, "not an RFC 3339"},
+		{"date", "2026-03-04 15:06", []any{"2006"}, "not an RFC 3339"},
 		{"upper", map[string]any{}, nil, "no text"},
 	}
 	for _, c := range cases {
@@ -177,6 +190,17 @@ func TestDecimalString_JSONNumber(t *testing.T) {
 	}
 	if s, err := decimalString(json.Number("12.5")); err != nil || s != "12.5" {
 		t.Errorf("decimalString(12.5) = %q, %v", s, err)
+	}
+}
+
+// A nil *time.Time is handled exactly like a nil value (review L8).
+func TestFormatDate_NilTimePointer(t *testing.T) {
+	args := []any{"2006"}
+	want, wantErr := formatDate(nil, args)
+	got, err := formatDate((*time.Time)(nil), args)
+	if !reflect.DeepEqual(got, want) || (err == nil) != (wantErr == nil) ||
+		(err != nil && err.Error() != wantErr.Error()) {
+		t.Errorf("date(nil *time.Time) = %v, %v; want %v, %v (as for nil)", got, err, want, wantErr)
 	}
 }
 

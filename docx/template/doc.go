@@ -65,6 +65,10 @@
 // Arguments are quoted strings or numbers. The quotes Word types in place
 // of " count as quotes: “…” ‘…’, „…“ „…” ‚…‘, «…» »…« ‹…›, ”…” and ’…’; the
 // no-break spaces Word puts inside «…» are not part of the argument.
+// date takes a time.Time, a *time.Time or an RFC 3339 string: 2006-01-02,
+// 2006-01-02T15:04:05 or 2006-01-02T15:04:05Z07:00, with optional
+// fractional seconds; a space or a lowercase t may stand for the T, and a
+// lowercase z for the Z.
 // number and currency round half away from zero on the decimal
 // value, so 2.675 gives 2.68. Only default accepts a missing key; any other
 // formatter leaves it missing. Options.Funcs adds formatters, or replaces a

@@ -347,21 +347,42 @@ func groupDigits(digits string, decimals int, sep separators) string {
 	return sb.String()
 }
 
-// dateLayouts are the input forms date accepts.
+// dateLayouts are the input forms date accepts, after normalizeDate. Go's
+// parser also takes fractional seconds after the seconds of each layout.
 var dateLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02"}
+
+// normalizeDate rewrites the RFC 3339 variants Go's layouts don't take into
+// the form they do: a space or a lowercase "t" between date and time
+// (RFC 3339 §5.6 allows both) becomes "T", and a final lowercase "z"
+// becomes "Z".
+func normalizeDate(s string) string {
+	if len(s) > 10 && (s[10] == ' ' || s[10] == 't') {
+		s = s[:10] + "T" + s[11:]
+	}
+	if strings.HasSuffix(s, "z") {
+		s = s[:len(s)-1] + "Z"
+	}
+	return s
+}
 
 func formatDate(v any, args []any) (any, error) {
 	layout := args[0].(string)
 	switch x := v.(type) {
 	case time.Time:
 		return x.Format(layout), nil
+	case *time.Time:
+		if x == nil {
+			return formatDate(nil, args) // as a null value
+		}
+		return x.Format(layout), nil
 	case string:
+		s := normalizeDate(strings.TrimSpace(x))
 		for _, in := range dateLayouts {
-			if t, err := time.Parse(in, strings.TrimSpace(x)); err == nil {
+			if t, err := time.Parse(in, s); err == nil {
 				return t.Format(layout), nil
 			}
 		}
-		return nil, fmt.Errorf("%q is not an RFC 3339 date or time (2006-01-02 or 2006-01-02T15:04:05Z07:00)", x)
+		return nil, fmt.Errorf("%q is not an RFC 3339 date or time (2006-01-02, 2006-01-02T15:04:05 or 2006-01-02T15:04:05Z07:00; a space for T, lowercase t and z, and fractional seconds are accepted)", x)
 	}
-	return nil, fmt.Errorf("a %T is not a date; pass an RFC 3339 string", v)
+	return nil, fmt.Errorf("a %T is not a date; pass an RFC 3339 string or a time.Time", v)
 }
