@@ -46,6 +46,41 @@ func TestCT_TblPr_StyleID_Accessors(t *testing.T) {
 	}
 }
 
+// ── RawTableCell ─────────────────────────────────────────────────────────
+
+func TestRawTableCell_GridColumns(t *testing.T) {
+	const w = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`
+	span := func(n string) string { return `<w:tc><w:tcPr><w:gridSpan w:val="` + n + `"/></w:tcPr><w:p/></w:tc>` }
+	tests := []struct {
+		name, xml string
+		want      int64
+	}{
+		{"bookmark", `<w:bookmarkStart ` + w + ` w:id="1" w:name="b"/>`, 0},
+		{"sdt, one cell", `<w:sdt ` + w + `><w:sdtPr/><w:sdtContent><w:tc><w:p/></w:tc></w:sdtContent></w:sdt>`, 1},
+		{"sdt, spanned and plain", `<w:sdt ` + w + `><w:sdtContent>` + span("2") + `<w:tc><w:p/></w:tc></w:sdtContent></w:sdt>`, 3},
+		{"customXml in sdt", `<w:customXml ` + w + ` w:element="x"><w:sdt><w:sdtContent>` + span("3") + `</w:sdtContent></w:sdt></w:customXml>`, 3},
+		{"zero span counts 1", `<w:sdt ` + w + `><w:sdtContent>` + span("0") + `</w:sdtContent></w:sdt>`, 1},
+		{"hostile span clamped", `<w:sdt ` + w + `><w:sdtContent>` + span("9223372036854775807") + `</w:sdtContent></w:sdt>`, wml.MaxGridColumns},
+		{"sum clamped", `<w:sdt ` + w + `><w:sdtContent>` + span("40") + span("40") + `</w:sdtContent></w:sdt>`, wml.MaxGridColumns},
+		// The cells of a table nested in a cell are not the row's.
+		{"nested table ignored", `<w:sdt ` + w + `><w:sdtContent><w:tc><w:tbl><w:tr>` + span("5") + `</w:tr></w:tbl><w:p/></w:tc></w:sdtContent></w:sdt>`, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var rc wml.RawTableCell
+			if err := xml.Unmarshal([]byte(tt.xml), &rc); err != nil {
+				t.Fatal(err)
+			}
+			if got := rc.GridColumns(); got != tt.want {
+				t.Errorf("GridColumns() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+	if got := (*wml.RawTableCell)(nil).GridColumns(); got != 0 {
+		t.Errorf("nil GridColumns() = %d, want 0", got)
+	}
+}
+
 // ── CT_TrPr ──────────────────────────────────────────────────────────────
 
 func TestCT_TrPr_RoundTrip_Empty(t *testing.T) {
