@@ -47,12 +47,58 @@ type CloneFixup struct {
 	DropCommentAnchors bool
 	// NextDocPrID, when set, gives every wp:docPr a fresh id.
 	NextDocPrID func() int64
+	// Revisions, when set, gives every tracked change a fresh annotation id
+	// and every move range a fresh name, taken from the allocator it
+	// returns; it is called only when a copy holds a tracked change. Within
+	// one copy (see StartCopy) an old id or name always maps to the same new
+	// one, so range starts and ends, and a move's source and destination,
+	// stay paired.
+	Revisions func() *RevisionIDs
 
 	// DroppedComments counts the comment anchors removed so far.
 	DroppedComments int
 	// NoteRefs counts footnote and endnote references copied so far; each
 	// copy shows the same note again, which callers may want to report.
 	NoteRefs int
+
+	// revIDs and moveNames map the current copy's old revision ids and move
+	// names to their new ones.
+	revIDs    map[string]int64
+	moveNames map[string]string
+}
+
+// StartCopy begins a new copy: the elements cloned from now on get revision
+// ids and move names of their own, shared with each other but not with the
+// elements of earlier copies. Clone every element of one copy (a loop
+// body) between two StartCopy calls.
+func (fx *CloneFixup) StartCopy() {
+	fx.revIDs, fx.moveNames = nil, nil
+}
+
+// revisionID returns the copy's new id for the old one.
+func (fx *CloneFixup) revisionID(old string) string {
+	id, ok := fx.revIDs[old]
+	if !ok {
+		id = fx.Revisions().ID()
+		if fx.revIDs == nil {
+			fx.revIDs = map[string]int64{}
+		}
+		fx.revIDs[old] = id
+	}
+	return strconv.FormatInt(id, 10)
+}
+
+// moveName returns the copy's new name for a move.
+func (fx *CloneFixup) moveName(old string) string {
+	name, ok := fx.moveNames[old]
+	if !ok {
+		name = fx.Revisions().MoveName(old)
+		if fx.moveNames == nil {
+			fx.moveNames = map[string]string{}
+		}
+		fx.moveNames[old] = name
+	}
+	return name
 }
 
 // CloneWith is Clone with fix-ups applied to the copy. A nil fx applies none.
@@ -164,11 +210,18 @@ func (fx *CloneFixup) drops(name xml.Name) bool {
 }
 
 // fixStart rewrites one start tag: namespace declarations go (the encoder
-// re-emits them), paraIds go when asked, wp:docPr gets a fresh id.
+// re-emits them), paraIds go when asked, wp:docPr gets a fresh id, and so
+// do tracked changes and move names when asked.
 func (fx *CloneFixup) fixStart(t xml.StartElement) xml.StartElement {
+	revision := fx.Revisions != nil && revisionNames[t.Name]
 	attrs := make([]xml.Attr, 0, len(t.Attr))
 	for _, a := range t.Attr {
+		wAttr := a.Name.Space == ns.W || a.Name.Space == ""
 		switch {
+		case revision && wAttr && a.Name.Local == "id":
+			a.Value = fx.revisionID(a.Value)
+		case revision && wAttr && a.Name.Local == "name" && isMoveRangeStart(t.Name):
+			a.Value = fx.moveName(a.Value)
 		case a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns"):
 			continue
 		case fx.StripParaIDs && a.Name.Space == ns.W14 && (a.Name.Local == "paraId" || a.Name.Local == "textId"):

@@ -332,12 +332,13 @@ func Execute(doc *docx.Document, data map[string]any, opts Options) ([]Issue, er
 	}
 	filled, warnings, err := itemplate.ExecuteAll(bridge.Stories(doc), bridge.BoundParts(doc), data,
 		itemplate.Options{
-			Mode:      itemplate.Mode(opts.Mode),
-			Funcs:     funcs,
-			Adapt:     adapt,
-			Hooks:     itemplate.Hooks{AddImage: addImage, AddLink: addLink},
-			MaxCopies: opts.MaxCopies,
-			UsedDocPr: bridge.NoteDocPr(doc),
+			Mode:            itemplate.Mode(opts.Mode),
+			Funcs:           funcs,
+			Adapt:           adapt,
+			Hooks:           itemplate.Hooks{AddImage: addImage, AddLink: addLink},
+			MaxCopies:       opts.MaxCopies,
+			UsedDocPr:       bridge.NoteDocPr(doc),
+			UsedAnnotations: bridge.NoteAnnotations(doc),
 		})
 	if err != nil && restore != nil {
 		restore()
