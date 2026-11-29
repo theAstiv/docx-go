@@ -180,7 +180,8 @@ func (r *replacer) skipRaw(node any, part string) {
 // paragraph replaces in p and reports the matches of its visible text that
 // were not replaced.
 func (r *replacer) paragraph(p *wml.CT_P, part string, skip textmerge.SkipSet) {
-	text := p.Text()
+	// One walk gives the visible text and the w:t nodes it hides.
+	text, hidden := p.TextAndInstrTexts()
 	want := r.count(text)
 	if want == 0 {
 		return
@@ -190,7 +191,7 @@ func (r *replacer) paragraph(p *wml.CT_P, part string, skip textmerge.SkipSet) {
 	// either: it becomes a boundary like a table of contents. The w:t nodes
 	// are this paragraph's own, so adding them to the container's set
 	// affects no other paragraph.
-	if hidden := p.InstrTexts(); hidden != nil {
+	if hidden != nil {
 		if skip == nil {
 			skip = textmerge.SkipSet{}
 		}

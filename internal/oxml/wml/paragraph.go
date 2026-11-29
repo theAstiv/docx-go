@@ -121,13 +121,17 @@ func (p *CT_P) Text() string {
 // text typed there. It follows fields as Text does, so text a search may
 // see is exactly the text Text shows. It returns nil when there is none.
 func (p *CT_P) InstrTexts() map[*CT_Text]bool {
-	var w textWriter
-	w.hidden = map[*CT_Text]bool{}
+	_, hidden := p.TextAndInstrTexts()
+	return hidden
+}
+
+// TextAndInstrTexts returns Text and InstrTexts from one walk of the
+// paragraph. The set is allocated only when something is hidden, so a
+// paragraph without fields costs no more than Text.
+func (p *CT_P) TextAndInstrTexts() (string, map[*CT_Text]bool) {
+	w := textWriter{collect: true}
 	textFromInlines(p.Children, &w)
-	if len(w.hidden) == 0 {
-		return nil
-	}
-	return w.hidden
+	return w.sb.String(), w.hidden
 }
 
 // textFromInlines collects the visible text of inline content into w.
@@ -157,7 +161,10 @@ func textFromRunContent(children []RunContentElement, w *textWriter) {
 	for _, child := range children {
 		switch c := child.(type) {
 		case *CT_Text:
-			if w.hidden != nil && !w.visible() {
+			if w.collect && !w.visible() {
+				if w.hidden == nil {
+					w.hidden = map[*CT_Text]bool{}
+				}
 				w.hidden[c] = true
 			}
 			w.write(c.Content)
@@ -191,9 +198,11 @@ func textFromRunContent(children []RunContentElement, w *textWriter) {
 type textWriter struct {
 	sb    strings.Builder
 	instr []bool
-	// hidden, when non-nil, collects the typed w:t nodes not shown because
-	// they lie in an instruction (CT_P.InstrTexts).
-	hidden map[*CT_Text]bool
+	// collect makes the walk also record, in hidden, the typed w:t nodes not
+	// shown because they lie in an instruction (CT_P.InstrTexts). hidden
+	// stays nil until the first such node.
+	collect bool
+	hidden  map[*CT_Text]bool
 }
 
 func (w *textWriter) visible() bool {
