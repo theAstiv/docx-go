@@ -1,8 +1,6 @@
 package docx
 
 import (
-	"math"
-
 	"github.com/theAstiv/docx-go/internal/oxml/wml"
 )
 
@@ -163,14 +161,25 @@ func (f *RunFont) SizeHalfPt() *int64 {
 	return f.cur().SzHalfPt()
 }
 
-// SetSizePt sets the font size in points, rounded to the nearest half-point.
+// maxSizeHalfPt is Word's largest font size, 1638 pt, in half-points.
+const maxSizeHalfPt = 3276
+
+// SetSizePt sets the font size in points, rounded to the nearest half-point
+// (halves away from zero, as HalfPoints rounds). A size Word cannot show
+// (below 0.5 pt or above 1638 pt after rounding, or NaN) is ignored.
 func (f *RunFont) SetSizePt(pt float64) {
-	hp := int64(math.Round(pt * 2))
-	f.rpr().SetSzHalfPt(&hp)
+	hp := int64(HalfPoints(pt))
+	f.SetSizeHalfPt(&hp)
 }
 
-// SetSizeHalfPt sets the font size in half-points. nil removes it.
-func (f *RunFont) SetSizeHalfPt(hp *int64) { f.edit(hp == nil).SetSzHalfPt(hp) }
+// SetSizeHalfPt sets the font size in half-points. nil removes it. A size
+// outside 1–3276 half-points (Word's 0.5–1638 pt) is ignored.
+func (f *RunFont) SetSizeHalfPt(hp *int64) {
+	if hp != nil && (*hp < 1 || *hp > maxSizeHalfPt) {
+		return
+	}
+	f.edit(hp == nil).SetSzHalfPt(hp)
+}
 
 // Color returns the hex RGB color string (e.g. "FF0000"), or "".
 func (f *RunFont) Color() string {

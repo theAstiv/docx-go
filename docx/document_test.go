@@ -2,6 +2,8 @@ package docx_test
 
 import (
 	"bytes"
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/theAstiv/docx-go/docx"
@@ -144,6 +146,42 @@ func TestDocument_RunFont_WriteThrough(t *testing.T) {
 	}
 	if sz := font2.SizeHalfPt(); sz == nil || *sz != 28 {
 		t.Errorf("SizeHalfPt() = %v, want 28", sz)
+	}
+}
+
+// SetSizePt rounds like the unit helpers and ignores sizes Word cannot show
+// (outside 1–1638 pt, or NaN) instead of writing w:sz="-6" (review L10).
+func TestRunFont_SetSizePt_Invalid(t *testing.T) {
+	d := docx.New()
+	run := d.Body().AddParagraph().AddRun("x")
+	font := run.Font()
+	for _, pt := range []float64{-3, 0, 0.2, math.NaN(), math.Inf(1), math.Inf(-1), 1638.5, 1e300} {
+		font.SetSizePt(pt)
+		if sz := font.SizeHalfPt(); sz != nil {
+			t.Errorf("SetSizePt(%v) on a run without a size set %d", pt, *sz)
+		}
+	}
+	for _, hp := range []int64{-6, 0, 3277, math.MaxInt64, math.MinInt64} {
+		font.SetSizeHalfPt(&hp)
+		if sz := font.SizeHalfPt(); sz != nil {
+			t.Errorf("SetSizeHalfPt(%d) set %d", hp, *sz)
+		}
+	}
+	if run.Font().SizeHalfPt() != nil || strings.Contains(string(partXML(t, d, "word/document.xml")), "rPr") {
+		t.Error("ignored sizes created w:rPr")
+	}
+
+	font.SetSizePt(10.25) // rounds half away from zero: 20.5 → 21
+	if sz := font.SizeHalfPt(); sz == nil || *sz != 21 {
+		t.Errorf("SetSizePt(10.25) = %v, want 21", sz)
+	}
+	font.SetSizePt(-3) // ignored: the size already set stays
+	if sz := font.SizeHalfPt(); sz == nil || *sz != 21 {
+		t.Errorf("after SetSizePt(-3): %v, want 21", sz)
+	}
+	font.SetSizePt(1638)
+	if sz := font.SizeHalfPt(); sz == nil || *sz != 3276 {
+		t.Errorf("SetSizePt(1638) = %v, want 3276", sz)
 	}
 }
 

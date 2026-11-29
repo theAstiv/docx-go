@@ -16,6 +16,7 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 - A proxy made from a removed table, row, cell, paragraph or hyperlink (a row from `Rows` or `InsertRow`, a cell paragraph, a run, a hyperlink run) no longer acts on the detached content. `Remove` returned `nil` instead of `ErrNotInDocument`, and inserts edited the removed content without error. This applied to proxies made after the removal; proxies made before it were already handled.
 - `Table.InsertRow` no longer copies tracked changes from the neighbouring row: a tracked row or cell insertion or deletion, a cell merge, a formatting change on the row, cell or paragraph, or a tracked paragraph mark. The new row repeated their revision ids, a cause of Word's "unreadable content" warning, and showed as an insertion by the original author.
 - `Run.AddImage` and template image values refuse a displayed width or height above 27,273,042,316,900 EMU, the schema maximum, with `ErrInvalidImageSize` (in templates, `ErrUnsupportedValue`, as for a negative size). A size such as `1<<60` was written as is and the file failed validation. `Image.SetSize` ignores such a size, as it ignores a non-positive one.
+- `RunFont.SetSizePt` rounds halves away from zero, like `HalfPoints`, and ignores a size Word cannot show: below 0.5 pt or above 1638 pt after rounding, NaN or infinite. `-3` wrote `w:sz="-6"` and NaN wrote the minimum `int64`. `SetSizeHalfPt` ignores values outside 1–3276 the same way.
 
 ### Changed
 
