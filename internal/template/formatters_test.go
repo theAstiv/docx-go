@@ -21,12 +21,31 @@ func TestLexFormatters(t *testing.T) {
 		// Word's smart quotes, with an apostrophe inside double quotes.
 		{"{{d | date “Jan ’06”}}", "d", []call{{name: "date", args: []any{"Jan ’06"}}}},
 		{"{{d | date ‘2006’}}", "d", []call{{name: "date", args: []any{"2006"}}}},
+		// Word's quotes in other locales (review L6): German „…“ and ‚…‘,
+		// Polish „…”, French «…» with the no-break spaces Word adds inside,
+		// Swiss/Danish »…«, ‹…›, Swedish ”…”.
+		{"{{d | date „2. Jan 2006“}}", "d", []call{{name: "date", args: []any{"2. Jan 2006"}}}},
+		{"{{d | date „Jan ’06”}}", "d", []call{{name: "date", args: []any{"Jan ’06"}}}},
+		{"{{d | date ‚2006‘}}", "d", []call{{name: "date", args: []any{"2006"}}}},
+		{"{{x | default « — »}}", "x", []call{{name: "default", args: []any{"—"}}}},
+		{"{{x | default « a b »}}", "x", []call{{name: "default", args: []any{"a b"}}}},
+		{"{{x | default «—»}}", "x", []call{{name: "default", args: []any{"—"}}}},
+		{"{{x | default »—«}}", "x", []call{{name: "default", args: []any{"—"}}}},
+		{"{{x | default ‹a›}}", "x", []call{{name: "default", args: []any{"a"}}}},
+		{"{{x | default ”a | b”}}", "x", []call{{name: "default", args: []any{"a | b"}}}},
+		{"{{t | currency „€“ 2 „.“ „,“}}", "t", []call{{name: "currency", args: []any{"€", 2.0, ".", ","}}}},
+		// A no-break space inside other quotes is kept.
+		{"{{x | default “ a”}}", "x", []call{{name: "default", args: []any{" a"}}}},
 		// A pipe inside quotes is text.
 		{`{{x | default "a | b"}}`, "x", []call{{name: "default", args: []any{"a | b"}}}},
 		{`{{t | currency "€" 2 "." ","}}`, "t", []call{{name: "currency", args: []any{"€", 2.0, ".", ","}}}},
 		{`{{x | number -1.5e2}}`, "x", []call{{name: "number", args: []any{-150.0}}}},
 		{`{{x | upper | default "—"}}`, "x", []call{{name: "upper"}, {name: "default", args: []any{"—"}}}},
 		{`{{x | default ""}}`, "x", []call{{name: "default", args: []any{""}}}},
+		// A data key named image takes formatters; image is a keyword only
+		// before a path (review L5).
+		{`{{image | upper}}`, "image", []call{{name: "upper"}}},
+		{`{{ image  |default "—"}}`, "image", []call{{name: "default", args: []any{"—"}}}},
 	}
 	for _, c := range cases {
 		tags, bad := lexTags(c.in)
@@ -77,6 +96,16 @@ func TestBuiltinFormatters(t *testing.T) {
 		{"date", "2026-03-04T15:06:07+05:30", []any{"15:04 -07:00"}, "15:06 +05:30"},
 		{"date", "2026-03-04T15:06:07.123456Z", []any{"05.000"}, "07.123"},
 		{"date", ts, []any{"Jan 2"}, "Mar 4"},
+		// RFC 3339 forms date used to refuse (review L8): a space for "T"
+		// (RFC 3339 §5.6 allows it), lowercase "t" and "z", *time.Time.
+		{"date", "2026-03-04 15:06:07", []any{"2006-01-02 15:04:05"}, "2026-03-04 15:06:07"},
+		{"date", "2026-03-04 15:06:07Z", []any{"15:04 MST"}, "15:06 UTC"},
+		{"date", "2026-03-04 15:06:07+05:30", []any{"15:04 -07:00"}, "15:06 +05:30"},
+		{"date", "2026-03-04t15:06:07z", []any{"2006-01-02 15:04 MST"}, "2026-03-04 15:06 UTC"},
+		{"date", "2026-03-04t15:06:07.25z", []any{"05.00"}, "07.25"},
+		{"date", "2026-03-04t15:06:07", []any{"15:04"}, "15:06"},
+		{"date", " 2026-03-04 15:06:07 ", []any{"15:04"}, "15:06"},
+		{"date", &ts, []any{"Jan 2"}, "Mar 4"},
 	}
 	for _, c := range cases {
 		b := builtins[c.name]
@@ -110,6 +139,9 @@ func TestBuiltinFormatters_ValueErrors(t *testing.T) {
 		{"currency", []any{1.0}, []any{"€"}, "not a number"},
 		{"date", "04/03/2026", []any{"2006"}, "not an RFC 3339"},
 		{"date", 5.0, []any{"2006"}, "not a date"},
+		{"date", "2026-03-04x15:06:07", []any{"2006"}, "not an RFC 3339"},
+		{"date", "2026-03-04  15:06:07", []any{"2006"}, "not an RFC 3339"},
+		{"date", "2026-03-04 15:06", []any{"2006"}, "not an RFC 3339"},
 		{"upper", map[string]any{}, nil, "no text"},
 	}
 	for _, c := range cases {
@@ -158,6 +190,102 @@ func TestDecimalString_JSONNumber(t *testing.T) {
 	}
 	if s, err := decimalString(json.Number("12.5")); err != nil || s != "12.5" {
 		t.Errorf("decimalString(12.5) = %q, %v", s, err)
+	}
+}
+
+// A nil *time.Time is handled exactly like a nil value (review L8).
+func TestFormatDate_NilTimePointer(t *testing.T) {
+	args := []any{"2006"}
+	want, wantErr := formatDate(nil, args)
+	got, err := formatDate((*time.Time)(nil), args)
+	if !reflect.DeepEqual(got, want) || (err == nil) != (wantErr == nil) ||
+		(err != nil && err.Error() != wantErr.Error()) {
+		t.Errorf("date(nil *time.Time) = %v, %v; want %v, %v (as for nil)", got, err, want, wantErr)
+	}
+}
+
+// number and currency do work bounded by the length of the value's text,
+// not by its exponent: 1e-999999 used to cost about 17 ms through big.Rat,
+// half an hour of CPU at MaxCopies (review L3).
+func TestRoundDecimal_ExtremeExponents(t *testing.T) {
+	zeros := strings.Repeat("0", 100000)
+	cases := []struct {
+		v    any
+		want string // number 2
+	}{
+		{json.Number("1e-999999"), "0.00"},
+		{json.Number("-1e-999999"), "0.00"}, // no "-0.00"
+		{"1e-99999999999999999999", "0.00"},
+		{"1E-999999", "0.00"},
+		// A long mantissa that a huge exponent brings back into range.
+		{"0." + zeros + "15e100001", "1.50"},
+		{"1" + zeros + "e-100000", "1.00"},
+		{"-1" + zeros + "e-99999", "-10.00"},
+		{"0.00" + zeros, "0.00"},
+		{"0.005", "0.01"},
+		{"-0.005", "-0.01"},
+		{"0.00499999999999999999999", "0.00"},
+		{"1.5e+2", "150.00"},
+		{"+.5", "0.50"},
+		{"5.", "5.00"},
+		{"1e308", "100" + strings.Repeat(",000", 102) + ".00"},
+	}
+	start := time.Now()
+	calls := 0
+	for _, c := range cases {
+		reps := 1000 // the short ones; 1000 × 17 ms before the fix
+		if s, ok := c.v.(string); ok && len(s) > 100 {
+			reps = 1
+		}
+		for range reps {
+			calls++
+			out, err := formatNumber(c.v, []any{2.0})
+			if err != nil {
+				t.Fatalf("number(%.40q): %v", c.v, err)
+			}
+			if out != c.want {
+				t.Fatalf("number(%.40q) = %.60q, want %.60q", c.v, out, c.want)
+			}
+		}
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("%d calls took %v, want well under 2s", calls, d)
+	}
+	if out, err := formatCurrency(json.Number("-1e-999999"), []any{"€"}); err != nil || out != "€0.00" {
+		t.Errorf("currency(-1e-999999) = %v, %v; want €0.00", out, err)
+	}
+	// Out of float64 range: refused, quickly.
+	for _, bad := range []string{"1e999999", "-1e400", "1" + zeros + "e400"} {
+		if _, err := formatNumber(bad, []any{2.0}); err == nil {
+			t.Errorf("number(%.40q) accepted, want an error", bad)
+		}
+	}
+}
+
+// decimalString must not depend on strconv.ParseFloat's reading of long
+// mantissas, which differs between Go versions (1.27 reads
+// "1" + 100,000 zeros + "e-100000" as out of range).
+func TestDecimalString_Syntax(t *testing.T) {
+	zeros := strings.Repeat("0", 100000)
+	ok := []string{
+		"0", "-0", "+1", "1.", ".5", "-.5", "1.5e3", "1E-3", "1e+3", " 12 ",
+		"1e-999999", "1" + zeros + "e-100000", "0." + zeros + "15e100001",
+		"1.7976931348623157e308",
+	}
+	bad := []string{
+		"", " ", "+", "-", ".", "e3", "1e", "1e+", "1.2.3", "1e3.5", "--1",
+		"0x10", "0x1p3", "inf", "-Inf", "NaN", "1_000", "1,000", "١٢", "1 2",
+		"1e309", "-1e400", "1.8e308", "1" + zeros + "e400",
+	}
+	for _, s := range ok {
+		if _, err := decimalString(s); err != nil {
+			t.Errorf("decimalString(%.40q): %v, want accepted", s, err)
+		}
+	}
+	for _, s := range bad {
+		if _, err := decimalString(s); err == nil {
+			t.Errorf("decimalString(%.40q) accepted, want an error", s)
+		}
 	}
 }
 

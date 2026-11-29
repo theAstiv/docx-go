@@ -36,6 +36,8 @@
 // stored once), but not in content controls or text boxes. Adding an image
 // changes the package, so Execute records it first and puts it back if
 // execution fails: a failed Execute still leaves the document unchanged.
+// image is a keyword only before a path: {{image}} and {{image | upper}}
+// are the value of a data key named image.
 //
 // A value tag whose value is a template.Rich writes formatted runs in its
 // place: each RichRun's text with its own bold, italic, underline, colour
@@ -60,8 +62,14 @@
 //	{{total | currency "€" 2}}           €1,234.50 (decimals default to 2)
 //	{{due | date "2 Jan 2006"}}          an RFC 3339 date or time, in Go's layout
 //
-// Arguments are quoted strings or numbers; Word's curly quotes count as
-// quotes. number and currency round half away from zero on the decimal
+// Arguments are quoted strings or numbers. The quotes Word types in place
+// of " count as quotes: “…” ‘…’, „…“ „…” ‚…‘, «…» »…« ‹…›, ”…” and ’…’; the
+// no-break spaces Word puts inside «…» are not part of the argument.
+// date takes a time.Time, a *time.Time or an RFC 3339 string: 2006-01-02,
+// 2006-01-02T15:04:05 or 2006-01-02T15:04:05Z07:00, with optional
+// fractional seconds; a space or a lowercase t may stand for the T, and a
+// lowercase z for the Z.
+// number and currency round half away from zero on the decimal
 // value, so 2.675 gives 2.68. Only default accepts a missing key; any other
 // formatter leaves it missing. Options.Funcs adds formatters, or replaces a
 // built-in other than default. An unknown formatter or a wrong argument to a
