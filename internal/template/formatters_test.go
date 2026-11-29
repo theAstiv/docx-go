@@ -161,6 +161,64 @@ func TestDecimalString_JSONNumber(t *testing.T) {
 	}
 }
 
+// number and currency do work bounded by the length of the value's text,
+// not by its exponent: 1e-999999 used to cost about 17 ms through big.Rat,
+// half an hour of CPU at MaxCopies (review L3).
+func TestRoundDecimal_ExtremeExponents(t *testing.T) {
+	zeros := strings.Repeat("0", 100000)
+	cases := []struct {
+		v    any
+		want string // number 2
+	}{
+		{json.Number("1e-999999"), "0.00"},
+		{json.Number("-1e-999999"), "0.00"}, // no "-0.00"
+		{"1e-99999999999999999999", "0.00"},
+		{"1E-999999", "0.00"},
+		// A long mantissa that a huge exponent brings back into range.
+		{"0." + zeros + "15e100001", "1.50"},
+		{"1" + zeros + "e-100000", "1.00"},
+		{"-1" + zeros + "e-99999", "-10.00"},
+		{"0.00" + zeros, "0.00"},
+		{"0.005", "0.01"},
+		{"-0.005", "-0.01"},
+		{"0.00499999999999999999999", "0.00"},
+		{"1.5e+2", "150.00"},
+		{"+.5", "0.50"},
+		{"5.", "5.00"},
+		{"1e308", "100" + strings.Repeat(",000", 102) + ".00"},
+	}
+	start := time.Now()
+	calls := 0
+	for _, c := range cases {
+		reps := 1000 // the short ones; 1000 × 17 ms before the fix
+		if s, ok := c.v.(string); ok && len(s) > 100 {
+			reps = 1
+		}
+		for range reps {
+			calls++
+			out, err := formatNumber(c.v, []any{2.0})
+			if err != nil {
+				t.Fatalf("number(%.40q): %v", c.v, err)
+			}
+			if out != c.want {
+				t.Fatalf("number(%.40q) = %.60q, want %.60q", c.v, out, c.want)
+			}
+		}
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("%d calls took %v, want well under 2s", calls, d)
+	}
+	if out, err := formatCurrency(json.Number("-1e-999999"), []any{"€"}); err != nil || out != "€0.00" {
+		t.Errorf("currency(-1e-999999) = %v, %v; want €0.00", out, err)
+	}
+	// Out of float64 range: refused, quickly.
+	for _, bad := range []string{"1e999999", "-1e400", "1" + zeros + "e400"} {
+		if _, err := formatNumber(bad, []any{2.0}); err == nil {
+			t.Errorf("number(%.40q) accepted, want an error", bad)
+		}
+	}
+}
+
 type nilStringer struct{ s string }
 
 func (n *nilStringer) String() string { return n.s }

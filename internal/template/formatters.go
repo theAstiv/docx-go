@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -205,28 +204,96 @@ func sepArgs(args []any) separators {
 // to 2.68 (the float64 nearest 2.675 is just below it). It returns the sign
 // and the digits of |v| * 10^decimals, without a leading zero beyond one;
 // neg is false when the rounded value is zero.
+//
+// It works on the digits of the decimal text, so its cost follows the
+// length of the text, not its exponent: 1e-999999 is zero at once, where an
+// exact rational would expand 10^999999 (review L3). Rounding half up on
+// |v|·10^decimals only needs the first digit after the cut, since the rest
+// can only add to a fraction that digit already puts at or above one half.
 func roundDecimal(v any, decimals int) (neg bool, digits string, err error) {
 	s, err := decimalString(v)
 	if err != nil {
 		return false, "", err
 	}
-	r, ok := new(big.Rat).SetString(s)
-	if !ok {
-		return false, "", fmt.Errorf("%q is not a number", s)
+	neg, all, shift := splitDecimal(s)
+	// |v|·10^decimals = all · 10^(shift+decimals); all has no leading zero.
+	k := shift + int64(decimals)
+	switch {
+	case all == "":
+		return false, "0", nil
+	case k >= 0:
+		// decimalString refused anything beyond float64, so this is at most
+		// 309 + decimals digits; the check keeps that true for any input.
+		if int64(len(all))+k > maxRoundedDigits {
+			return false, "", fmt.Errorf("%q is too large", s)
+		}
+		return neg, all + strings.Repeat("0", int(k)), nil
+	case -k > int64(len(all)):
+		// Below 0.1 after scaling: rounds to zero.
+		return false, "0", nil
 	}
-	neg = r.Sign() < 0
-	r.Abs(r)
-	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
-	// q = floor((2·num·scale + den) / (2·den)) rounds half up on |v|·scale.
-	num := new(big.Int).Mul(r.Num(), scale)
-	num.Mul(num, big.NewInt(2))
-	num.Add(num, r.Denom())
-	den := new(big.Int).Mul(r.Denom(), big.NewInt(2))
-	q := new(big.Int).Quo(num, den)
-	if q.Sign() == 0 {
-		neg = false
+	cut := len(all) - int(-k) // 0 <= cut < len(all)
+	q := []byte(all[:cut])
+	if all[cut] >= '5' {
+		q = incrementDigits(q)
 	}
-	return neg, q.String(), nil
+	digits = strings.TrimLeft(string(q), "0")
+	if digits == "" {
+		return false, "0", nil
+	}
+	return neg, digits, nil
+}
+
+// maxRoundedDigits bounds the digits roundDecimal writes. A finite float64
+// has at most 309 integer digits and decimals is at most 20.
+const maxRoundedDigits = 400
+
+// maxExponent caps the exponent splitDecimal reads. Anything past it is far
+// outside float64 for any mantissa decimalString lets through, and keeps the
+// arithmetic on it from overflowing.
+const maxExponent = 1 << 40
+
+// splitDecimal splits a decimal number that strconv.ParseFloat accepted
+// into its sign, its significant digits (no leading zeros; "" for zero) and
+// the power of ten they are scaled by: |v| = digits · 10^shift.
+func splitDecimal(s string) (neg bool, digits string, shift int64) {
+	if s != "" && (s[0] == '-' || s[0] == '+') {
+		neg = s[0] == '-'
+		s = s[1:]
+	}
+	mant, exp, _ := strings.Cut(strings.ToLower(s), "e")
+	intPart, frac, _ := strings.Cut(mant, ".")
+	digits = strings.TrimLeft(intPart+frac, "0")
+	if digits == "" {
+		return neg, "", 0
+	}
+	var e int64
+	expNeg := false
+	if exp != "" && (exp[0] == '-' || exp[0] == '+') {
+		expNeg = exp[0] == '-'
+		exp = exp[1:]
+	}
+	for i := 0; i < len(exp); i++ {
+		if e < maxExponent {
+			e = e*10 + int64(exp[i]-'0')
+		}
+	}
+	if expNeg {
+		e = -e
+	}
+	return neg, digits, e - int64(len(frac))
+}
+
+// incrementDigits adds one to a decimal digit string.
+func incrementDigits(q []byte) []byte {
+	for i := len(q) - 1; i >= 0; i-- {
+		if q[i] < '9' {
+			q[i]++
+			return q
+		}
+		q[i] = '0'
+	}
+	return append([]byte{'1'}, q...)
 }
 
 // decimalString returns v's decimal text.
