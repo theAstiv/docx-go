@@ -2,6 +2,7 @@ package template
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 )
 
@@ -99,6 +100,67 @@ func TestLexTags_Bad(t *testing.T) {
 		}
 		if !errors.Is(bad[0].err, c.want) {
 			t.Errorf("lexTags(%q) error = %v, want %v", c.in, bad[0].err, c.want)
+		}
+	}
+}
+
+// "}}" inside a quoted formatter argument does not end the tag (review L7).
+func TestLexTags_BracesInQuotes(t *testing.T) {
+	cases := []struct {
+		in   string
+		args []any // of the first tag's only call
+		n    int   // tags found
+	}{
+		{`{{x | default "}}"}}`, []any{"}}"}, 1},
+		{`{{x | default "a}}b" | upper}} and {{y}}`, []any{"a}}b"}, 2},
+		{"{{x | default “}}”}}", []any{"}}"}, 1},
+		{"{{x | default „}}“}}", []any{"}}"}, 1},
+		{"{{x | default «}}»}}", []any{"}}"}, 1},
+		{`{{x | default 'it}}s'}}`, []any{"it}}s"}, 1},
+		{`{{x | default "{"}}`, []any{"{"}, 1},
+	}
+	for _, c := range cases {
+		tags, bad := lexTags(c.in)
+		if len(bad) != 0 || len(tags) != c.n {
+			t.Errorf("lexTags(%q) = %+v, bad %+v; want %d tags", c.in, tags, bad, c.n)
+			continue
+		}
+		if got := tags[0].calls[0].args; !reflect.DeepEqual(got, c.args) {
+			t.Errorf("lexTags(%q) args = %q, want %q", c.in, got, c.args)
+		}
+		if c.in[tags[0].start:tags[0].end] != tags[0].text {
+			t.Errorf("lexTags(%q): offsets do not give the tag text", c.in)
+		}
+	}
+}
+
+// An unclosed quote is a malformed tag that ends at the first "}}", so it
+// does not swallow the tags after it; quotes before the first "|" are not
+// quotes at all (review L7).
+func TestLexTags_UnclosedQuote(t *testing.T) {
+	cases := []struct {
+		in       string
+		wantBad  string // the bad tag's text
+		wantTags []string
+	}{
+		{`{{x | default "a}}`, `{{x | default "a}}`, nil},
+		{`{{x | default "a}} then {{y}}`, `{{x | default "a}}`, []string{"y"}},
+		{`{{x | default "a}} {{y | default "b}}`, `{{x | default "a}}`, nil},
+		{`{{it's}} and {{y}}`, `{{it's}}`, []string{"y"}},
+		{"{{x | default “a}} " + string(barrierBoundary) + "”}}", "{{x | default “a}}", nil},
+		{`{{x | default "a {{y}}"}}`, `{{x | default "a {{y}}`, nil},
+	}
+	for _, c := range cases {
+		tags, bad := lexTags(c.in)
+		if len(bad) == 0 || bad[0].text != c.wantBad || !errors.Is(bad[0].err, ErrMalformedTag) {
+			t.Errorf("lexTags(%q) bad = %+v, want first %q", c.in, bad, c.wantBad)
+		}
+		var paths []string
+		for _, tg := range tags {
+			paths = append(paths, tg.path)
+		}
+		if !reflect.DeepEqual(paths, c.wantTags) {
+			t.Errorf("lexTags(%q) tags = %q, want %q", c.in, paths, c.wantTags)
 		}
 	}
 }

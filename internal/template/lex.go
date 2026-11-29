@@ -69,7 +69,7 @@ func lexTags(s string) (tags []tag, bad []badTag) {
 			return tags, bad
 		}
 		start := pos + i
-		j := strings.Index(s[start+2:], "}}")
+		j := closingBraces(s[start+2:])
 		if j < 0 {
 			b := badTag{start: start, end: len(s), text: printable(s[start:]),
 				err: ErrMalformedTag, detail: `no closing "}}"`}
@@ -108,6 +108,40 @@ func lexTags(s string) (tags []tag, bad []badTag) {
 		t.start, t.end, t.text = start, end, text
 		tags = append(tags, t)
 	}
+}
+
+// closingBraces returns the index in s (the text after a tag's "{{") of the "}}"
+// that closes the tag, or -1 if there is none. A "}}" inside a quoted
+// formatter argument does not close it: {{x | default "}}"}}. Quotes count
+// only after the first "|", where arguments are; before it they are not
+// valid anyway, and an apostrophe in a mistyped tag ({{it's}}) must not
+// run on into the text after it. A quote that does not close before the
+// end of s, a "{{" or a barrier (a tag cannot span either) falls back to
+// the first "}}", so the tag is reported as an unclosed quote and the tags
+// after it are still found.
+func closingBraces(s string) int {
+	pipe := false
+	var closer string
+	for i, c := range s {
+		switch {
+		case closer != "":
+			switch {
+			case strings.ContainsRune(closer, c):
+				closer = ""
+			case c == barrierBoundary || c == barrierBreak || strings.HasPrefix(s[i:], "{{"):
+				return strings.Index(s, "}}")
+			}
+		case strings.HasPrefix(s[i:], "}}"):
+			return i
+		case c == '|':
+			pipe = true
+		case pipe:
+			if q, ok := closingQuote[c]; ok {
+				closer = q
+			}
+		}
+	}
+	return strings.Index(s, "}}")
 }
 
 // parseTagBody parses what sits between "{{" and "}}". It returns a non-empty
