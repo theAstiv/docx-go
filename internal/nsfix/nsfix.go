@@ -25,6 +25,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/theAstiv/docx-go/internal/oxml/ns"
@@ -120,33 +121,88 @@ func findTagEnd(src []byte, start int) int {
 // The element name is kept unprefixed (matching encoding/xml's closing tag)
 // and the root namespace is declared as the XML default namespace (xmlns="...").
 // All other namespace declarations are emitted with canonical prefixes.
+//
+// No prefix is declared twice: Go's decoder accepts a repeated xmlns:p, but
+// .NET, libxml2 and Word reject the file. Prefixes are chosen in this order:
+//
+//  1. A source prefix that something refers to (a child name, or a token of
+//     a root attribute value such as mc:Ignorable) keeps its source URI, so
+//     every reference still resolves to what the source meant.
+//  2. Each declared namespace then gets its canonical prefix when that
+//     prefix is free or already bound to it. A canonical prefix taken by
+//     another namespace in step 1 yields: the namespace keeps the prefix it
+//     has from step 1.
+//  3. A namespace still without a prefix takes its source prefix when free,
+//     else a generated nsN that no declaration uses. A source prefix renamed
+//     here is one nothing refers to, so no reference changes meaning.
 func buildTag(w *bytes.Buffer, se xml.StartElement, rest []byte) {
-	// Build uri → canonical-prefix for non-root namespaces.
+	type pair struct{ pfx, uri string }
+
 	// The root element's own namespace is declared as the default namespace
 	// (xmlns="...") so that it matches the encoding/xml-generated closing tag
-	// which has no prefix.
-	uriToPrefix := make(map[string]string, 32)
-
+	// which has no prefix; srcDecls keeps it only for prefixes bound to it
+	// (step 1), since the encoder can declare one on the root and use it in
+	// the children below.
+	var srcDecls []pair
 	for _, a := range se.Attr {
-		if a.Name.Space != "xmlns" {
+		// Skip the fake "xmlns" URI artifact introduced by the encoder mangling,
+		// and the reserved prefixes, which are never declared.
+		if a.Name.Space != "xmlns" || a.Value == "" || a.Value == "xmlns" ||
+			a.Name.Local == "xml" || a.Name.Local == "xmlns" {
 			continue
 		}
-		uri := a.Value
-		// Skip the fake "xmlns" URI artifact introduced by the encoder mangling.
-		if uri == "" || uri == "xmlns" {
+		srcDecls = append(srcDecls, pair{a.Name.Local, a.Value})
+	}
+
+	// declared is prefix → URI for every declaration written; uriToPrefix is
+	// the prefix used for each namespace's root attributes.
+	declared := map[string]string{"xml": ns.XML, "xmlns": "xmlns"}
+	uriToPrefix := make(map[string]string, len(srcDecls))
+	var decls []pair
+	declare := func(pfx, uri string) {
+		declared[pfx] = uri
+		decls = append(decls, pair{pfx, uri})
+	}
+	free := func(pfx, uri string) bool {
+		got, taken := declared[pfx]
+		return !taken || got == uri
+	}
+
+	// Step 1. A prefix the source declares twice (malformed) keeps its first
+	// binding.
+	for _, d := range srcDecls {
+		if _, taken := declared[d.pfx]; taken || !prefixUsed(d.pfx, se, rest) {
 			continue
 		}
-		// Skip the root element's own namespace — it is covered by xmlns="...".
-		if uri == se.Name.Space {
+		declare(d.pfx, d.uri)
+		if d.uri != se.Name.Space {
+			uriToPrefix[d.uri] = d.pfx
+		}
+	}
+	// Step 2.
+	for _, d := range srcDecls {
+		pfx := ns.Prefix(d.uri)
+		if d.uri == se.Name.Space || pfx == "" || !free(pfx, d.uri) {
 			continue
 		}
-		if _, exists := uriToPrefix[uri]; !exists {
-			pfx := ns.Prefix(uri)
-			if pfx == "" {
-				pfx = a.Name.Local // keep original prefix if not in our canonical map
-			}
-			uriToPrefix[uri] = pfx
+		if _, bound := declared[pfx]; !bound {
+			declare(pfx, d.uri)
 		}
+		uriToPrefix[d.uri] = pfx // the canonical prefix wins for attributes
+	}
+	// Step 3.
+	for _, d := range srcDecls {
+		if _, has := uriToPrefix[d.uri]; has || d.uri == se.Name.Space {
+			continue
+		}
+		pfx := d.pfx
+		if !free(pfx, d.uri) {
+			pfx = freePrefix(declared)
+		}
+		if _, bound := declared[pfx]; !bound {
+			declare(pfx, d.uri)
+		}
+		uriToPrefix[d.uri] = pfx
 	}
 
 	// Element name has no prefix (matches encoding/xml's closing </localname> tag).
@@ -161,35 +217,6 @@ func buildTag(w *bytes.Buffer, se xml.StartElement, rest []byte) {
 	}
 
 	// Emit xmlns:prefix="uri" for all other namespaces, sorted by prefix.
-	type pair struct{ pfx, uri string }
-	decls := make([]pair, 0, len(uriToPrefix))
-	for uri, pfx := range uriToPrefix {
-		decls = append(decls, pair{pfx, uri})
-	}
-	// Every prefix declared on the input root stays declared with its URI,
-	// alongside the canonical one. Two cases need it: the encoder declares a
-	// generated prefix (xmlns:main="W" when the root carries a W attribute)
-	// on the root and uses it, undeclared again, in every child below
-	// (<jc main:val="...">); and attribute values name prefixes as the source
-	// wrote them (mc:Ignorable="x14" with xmlns:x14 renamed to w14). Two
-	// prefixes for one URI are valid XML.
-	declared := make(map[string]string, len(uriToPrefix)+8)
-	for _, d := range decls {
-		declared[d.pfx] = d.uri
-	}
-	for _, a := range se.Attr {
-		if a.Name.Space != "xmlns" || a.Value == "" || a.Value == "xmlns" || a.Name.Local == "xml" {
-			continue
-		}
-		if _, taken := declared[a.Name.Local]; taken {
-			continue // same prefix already declared (for this URI or the canonical one)
-		}
-		if !prefixUsed(a.Name.Local, se, rest) {
-			continue // an encoder throw-away prefix nothing refers to
-		}
-		declared[a.Name.Local] = a.Value
-		decls = append(decls, pair{a.Name.Local, a.Value})
-	}
 	sort.Slice(decls, func(i, j int) bool { return decls[i].pfx < decls[j].pfx })
 	for _, d := range decls {
 		writeNSDecl(w, d.pfx, d.uri)
@@ -212,12 +239,14 @@ func buildTag(w *bytes.Buffer, se xml.StartElement, rest []byte) {
 			if !ok {
 				// Namespace not yet declared — determine prefix and add declaration.
 				pfx = ns.Prefix(a.Name.Space)
-				if uri, taken := declared[pfx]; pfx == "" || (taken && uri != a.Name.Space) {
-					pfx = fmt.Sprintf("ns%d", len(uriToPrefix))
+				if pfx == "" || !free(pfx, a.Name.Space) {
+					pfx = freePrefix(declared)
 				}
 				uriToPrefix[a.Name.Space] = pfx
-				declared[pfx] = a.Name.Space
-				writeNSDecl(w, pfx, a.Name.Space)
+				if _, bound := declared[pfx]; !bound {
+					declared[pfx] = a.Name.Space
+					writeNSDecl(w, pfx, a.Name.Space)
+				}
 			}
 			name = pfx + ":" + a.Name.Local
 		} else {
@@ -231,6 +260,16 @@ func buildTag(w *bytes.Buffer, se xml.StartElement, rest []byte) {
 	}
 
 	w.WriteByte('>')
+}
+
+// freePrefix returns the first nsN that declared does not bind.
+func freePrefix(declared map[string]string) string {
+	for n := 0; ; n++ {
+		pfx := "ns" + strconv.Itoa(n)
+		if _, taken := declared[pfx]; !taken {
+			return pfx
+		}
+	}
 }
 
 // prefixUsed reports whether pfx is referred to after the root's own
