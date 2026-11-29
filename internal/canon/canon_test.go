@@ -69,10 +69,27 @@ func TestXML_NamespaceDefects(t *testing.T) {
 		"undeclared element prefix":   `<w:p ` + w + `><w14:x/></w:p>`,
 		"undeclared attribute prefix": `<w:p ` + w + `><w:jc main:val="center"/></w:p>`,
 		"xmlns junk":                  `<w:p ` + w + ` xmlns:_xmlns="xmlns" _xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"/>`,
+		// Go's decoder accepts a prefix declared twice on one element; Word,
+		// .NET and libxml2 reject the file. Same URI or not, it is a defect.
+		"duplicate prefix":            `<w:p ` + w + ` xmlns:w14="a:1" xmlns:w14="b:2"/>`,
+		"duplicate prefix, same URI":  `<w:p ` + w + ` xmlns:w14="a:1" xmlns:w14="a:1"/>`,
+		"duplicate prefix on root":    `<w:p ` + w + ` ` + w + `/>`,
+		"duplicate prefix on child":   `<w:p ` + w + `><w:r xmlns:w14="a:1" xmlns:w14="a:1"/></w:p>`,
+		"duplicate default namespace": `<p xmlns="a:1" xmlns="b:2"/>`,
+		"duplicate default, same URI": `<p xmlns="a:1" xmlns="a:1"/>`,
 	} {
 		if _, err := canon.XML([]byte(src)); !errors.Is(err, canon.ErrNamespace) {
 			t.Errorf("%s: err = %v, want ErrNamespace", name, err)
 		}
+	}
+}
+
+// The same prefix declared on an element and again on a descendant is a
+// legal rebinding, not a duplicate.
+func TestXML_RedeclarationOnChildIsNotDuplicate(t *testing.T) {
+	src := `<p xmlns="a:1" xmlns:x="a:1"><q xmlns="a:1" xmlns:x="b:2"/></p>`
+	if _, err := canon.XML([]byte(src)); err != nil {
+		t.Fatalf("XML: %v", err)
 	}
 }
 
