@@ -21,6 +21,21 @@ func TestLexFormatters(t *testing.T) {
 		// Word's smart quotes, with an apostrophe inside double quotes.
 		{"{{d | date “Jan ’06”}}", "d", []call{{name: "date", args: []any{"Jan ’06"}}}},
 		{"{{d | date ‘2006’}}", "d", []call{{name: "date", args: []any{"2006"}}}},
+		// Word's quotes in other locales (review L6): German „…“ and ‚…‘,
+		// Polish „…”, French «…» with the no-break spaces Word adds inside,
+		// Swiss/Danish »…«, ‹…›, Swedish ”…”.
+		{"{{d | date „2. Jan 2006“}}", "d", []call{{name: "date", args: []any{"2. Jan 2006"}}}},
+		{"{{d | date „Jan ’06”}}", "d", []call{{name: "date", args: []any{"Jan ’06"}}}},
+		{"{{d | date ‚2006‘}}", "d", []call{{name: "date", args: []any{"2006"}}}},
+		{"{{x | default « — »}}", "x", []call{{name: "default", args: []any{"—"}}}},
+		{"{{x | default « a b »}}", "x", []call{{name: "default", args: []any{"a b"}}}},
+		{"{{x | default «—»}}", "x", []call{{name: "default", args: []any{"—"}}}},
+		{"{{x | default »—«}}", "x", []call{{name: "default", args: []any{"—"}}}},
+		{"{{x | default ‹a›}}", "x", []call{{name: "default", args: []any{"a"}}}},
+		{"{{x | default ”a | b”}}", "x", []call{{name: "default", args: []any{"a | b"}}}},
+		{"{{t | currency „€“ 2 „.“ „,“}}", "t", []call{{name: "currency", args: []any{"€", 2.0, ".", ","}}}},
+		// A no-break space inside other quotes is kept.
+		{"{{x | default “ a”}}", "x", []call{{name: "default", args: []any{" a"}}}},
 		// A pipe inside quotes is text.
 		{`{{x | default "a | b"}}`, "x", []call{{name: "default", args: []any{"a | b"}}}},
 		{`{{t | currency "€" 2 "." ","}}`, "t", []call{{name: "currency", args: []any{"€", 2.0, ".", ","}}}},

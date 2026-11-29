@@ -62,8 +62,10 @@
 //	{{total | currency "€" 2}}           €1,234.50 (decimals default to 2)
 //	{{due | date "2 Jan 2006"}}          an RFC 3339 date or time, in Go's layout
 //
-// Arguments are quoted strings or numbers; Word's curly quotes count as
-// quotes. number and currency round half away from zero on the decimal
+// Arguments are quoted strings or numbers. The quotes Word types in place
+// of " count as quotes: “…” ‘…’, „…“ „…” ‚…‘, «…» »…« ‹…›, ”…” and ’…’; the
+// no-break spaces Word puts inside «…» are not part of the argument.
+// number and currency round half away from zero on the decimal
 // value, so 2.675 gives 2.68. Only default accepts a missing key; any other
 // formatter leaves it missing. Options.Funcs adds formatters, or replaces a
 // built-in other than default. An unknown formatter or a wrong argument to a

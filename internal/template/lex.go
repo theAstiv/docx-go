@@ -179,9 +179,26 @@ type call struct {
 	args []any
 }
 
-// closingQuote maps each opening quote to the quote that closes it. Word
-// turns typed straight quotes into curly ones, so both count.
-var closingQuote = map[rune]rune{'"': '"', '\'': '\'', '“': '”', '‘': '’'}
+// closingQuote maps each opening quote to the quotes that close it. Word
+// turns typed straight quotes into the quotes of the document's language,
+// so all of these count: English “…” ‘…’, German „…“ ‚…‘, Polish and
+// Hungarian „…”, French «…» ‹…›, Swiss and Danish »…« ›…‹, Swedish and
+// Finnish ”…” ’…’.
+var closingQuote = map[rune]string{
+	'"': `"`, '\'': `'`,
+	'“': "”", '‘': "’",
+	'„': "“”", '‚': "‘’",
+	'«': "»", '»': "«", '‹': "›", '›': "‹",
+	'”': "”", '’': "’",
+}
+
+// isGuillemet reports whether r is a French-style quote, inside which Word
+// types a no-break space (« texte »).
+func isGuillemet(r rune) bool { return r == '«' || r == '»' || r == '‹' || r == '›' }
+
+// isNoBreakSpace reports whether r is the no-break space (U+00A0) or the
+// narrow no-break space (U+202F) Word puts inside guillemets.
+func isNoBreakSpace(r rune) bool { return r == ' ' || r == ' ' }
 
 // parseValueBody parses "path | name arg … | name arg …". It returns a
 // non-empty detail when the body is invalid.
@@ -208,12 +225,12 @@ func parseValueBody(b string) (path string, calls []call, detail string) {
 func splitPipes(s string) ([]string, string) {
 	var segs []string
 	start := 0
-	var closer rune
+	var closer string
 	for i, c := range s {
 		switch {
-		case closer != 0:
-			if c == closer {
-				closer = 0
+		case closer != "":
+			if strings.ContainsRune(closer, c) {
+				closer = ""
 			}
 		case c == '|':
 			segs = append(segs, s[start:i])
@@ -224,7 +241,7 @@ func splitPipes(s string) ([]string, string) {
 			}
 		}
 	}
-	if closer != 0 {
+	if closer != "" {
 		return nil, "unclosed quote"
 	}
 	return append(segs, s[start:]), ""
@@ -253,12 +270,17 @@ func parseCall(seg string) (call, string) {
 		}
 		open, size := utf8.DecodeRuneInString(rest)
 		if q, ok := closingQuote[open]; ok {
-			n := strings.IndexRune(rest[size:], q)
+			n := strings.IndexAny(rest[size:], q)
 			if n < 0 {
 				return call{}, "unclosed quote" // splitPipes rejects this first
 			}
-			c.args = append(c.args, rest[size:size+n])
-			rest = rest[size+n+utf8.RuneLen(q):]
+			arg := rest[size : size+n]
+			if isGuillemet(open) {
+				arg = strings.TrimFunc(arg, isNoBreakSpace)
+			}
+			c.args = append(c.args, arg)
+			_, qsize := utf8.DecodeRuneInString(rest[size+n:])
+			rest = rest[size+n+qsize:]
 			if rest != "" {
 				if r, _ := utf8.DecodeRuneInString(rest); !unicode.IsSpace(r) {
 					return call{}, "arguments of " + c.name + " must be separated by spaces"
