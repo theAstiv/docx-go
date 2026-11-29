@@ -133,6 +133,55 @@ func TestCT_Style_Accessors_SchemaOrder(t *testing.T) {
 	}
 }
 
+// w:default and w:customStyle are ST_OnOff: every lexical form is read, and
+// the source spelling is written back while the value is unchanged.
+func TestCT_Style_OnOffAttrs(t *testing.T) {
+	cases := []struct {
+		def, custom   string
+		isDef, isCust bool
+	}{
+		{"on", "On", true, true},
+		{"On", "true", true, true},
+		{"True", "1", true, true},
+		{"1", "ON", true, true},
+		{"0", "off", false, false},
+		{"false", "Off", false, false},
+		{"bogus", "", false, false}, // invalid: not a default, kept as written
+	}
+	for _, c := range cases {
+		attrs := ` w:default="` + c.def + `"`
+		if c.custom != "" {
+			attrs += ` w:customStyle="` + c.custom + `"`
+		}
+		src := `<w:style xmlns:w="` + ns.W + `" w:type="paragraph"` + attrs + ` w:styleId="X"><w:name w:val="X"/></w:style>`
+		s := new(wml.CT_Style)
+		if err := roundtrip.Fidelity(s, []byte(src)); err != nil {
+			t.Errorf("%s: %v", attrs, err)
+		}
+		if s.Default != c.isDef || s.CustomStyle != c.isCust {
+			t.Errorf("%s: Default=%v CustomStyle=%v, want %v %v", attrs, s.Default, s.CustomStyle, c.isDef, c.isCust)
+		}
+	}
+}
+
+// A changed value is written in canonical form; clearing drops the attribute.
+func TestCT_Style_OnOffAttrsEdited(t *testing.T) {
+	src := `<w:style xmlns:w="` + ns.W + `" w:type="paragraph" w:default="on" w:customStyle="off" w:styleId="X"/>`
+	s := new(wml.CT_Style)
+	if err := xml.Unmarshal([]byte(src), s); err != nil {
+		t.Fatal(err)
+	}
+	s.Default = false
+	s.CustomStyle = true
+	out, err := xml.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(out); strings.Contains(got, `default=`) || !strings.Contains(got, `customStyle="1"`) {
+		t.Errorf("edited style: %s", got)
+	}
+}
+
 func TestCT_Style_UnknownPreChildKept(t *testing.T) {
 	src := `<w:style xmlns:w="` + ns.W + `" w:type="paragraph" w:styleId="X">` +
 		`<w:name w:val="X"/><w:rsid w:val="00AB12CD"/><w:pPr/></w:style>`
