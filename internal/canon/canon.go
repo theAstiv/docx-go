@@ -22,12 +22,15 @@ import (
 //   - Text-node content (xml.CharData) is preserved byte-for-byte.
 //   - Whitespace between elements is NOT normalised.
 //
-// Two namespace defects are errors (ErrNamespace), not differences to be
+// Three namespace defects are errors (ErrNamespace), not differences to be
 // canonicalised away: an undeclared prefix on an element or attribute (a
-// lost declaration), and a declaration binding a prefix to the URI "xmlns"
+// lost declaration), a declaration binding a prefix to the URI "xmlns"
 // (the xmlns:_xmlns="xmlns" junk encoding/xml writes when it is asked to
-// encode a stored namespace declaration). Comparing only after dropping every
-// declaration made both invisible to the round-trip tests.
+// encode a stored namespace declaration), and a prefix or the default
+// namespace declared twice on one element (which encoding/xml accepts but
+// Word, .NET and libxml2 reject, whether or not the URIs agree). Comparing
+// only after dropping every declaration made all three invisible to the
+// round-trip tests.
 //
 // This is intentionally NOT XML C14N / C14N11.  The goal is structural
 // equivalence, not byte-identical w3c canonical form.
@@ -70,13 +73,27 @@ func XML(src []byte) ([]byte, error) {
 				return nil, fmt.Errorf("%w: element %s:%s uses an undeclared prefix", ErrNamespace, t.Name.Space, t.Name.Local)
 			}
 			// Rewrite and filter attributes.
-			var attrs []xml.Attr
+			var (
+				attrs    []xml.Attr
+				declared map[string]bool // prefixes declared on this element ("" = default)
+			)
 			for _, a := range t.Attr {
 				// Skip stored namespace declarations (handled via Name.Space).
 				if a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns") {
 					if a.Value == "xmlns" {
 						return nil, fmt.Errorf("%w: %v binds a prefix to the URI \"xmlns\"", ErrNamespace, t.Name)
 					}
+					pfx := a.Name.Local
+					if a.Name.Space == "" {
+						pfx = ""
+					}
+					if declared[pfx] {
+						return nil, fmt.Errorf("%w: %v declares %s twice", ErrNamespace, t.Name, declName(pfx))
+					}
+					if declared == nil {
+						declared = make(map[string]bool, 2)
+					}
+					declared[pfx] = true
 					continue
 				}
 				if undeclared(a.Name) {
@@ -155,8 +172,17 @@ func Equal(a, b []byte) (bool, error) {
 }
 
 // ErrNamespace is returned (wrapped) by XML and Equal for namespace defects
-// in the input: an undeclared prefix, or a prefix bound to "xmlns".
+// in the input: an undeclared prefix, a prefix bound to "xmlns", or a prefix
+// (or the default namespace) declared twice on one element.
 var ErrNamespace = errors.New("canon: namespace defect")
+
+// declName names a namespace declaration attribute for error messages.
+func declName(pfx string) string {
+	if pfx == "" {
+		return "xmlns"
+	}
+	return "xmlns:" + pfx
+}
 
 // undeclared reports whether n kept an unresolved prefix: encoding/xml leaves
 // an undeclared prefix as the name's Space, while a declared namespace is an

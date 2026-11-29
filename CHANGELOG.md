@@ -2,6 +2,12 @@
 
 docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the public API may change between minor versions.** Requires Go ≥ 1.23.
 
+## Unreleased
+
+### Fixed
+
+- The round-trip tests now fail on an element that declares the same namespace prefix, or the default namespace, twice (`xmlns:w14="…" xmlns:w14="…"`). Go's XML decoder accepts such a file, but Word, .NET and libxml2 reject it, so the tests could not have caught a marshaller writing one (as nsfix did before v0.5.1).
+
 ## v0.5.1: review fixes
 
 A review of v0.5.0 found 5 high, 11 medium and 17 low-severity defects; this release fixes all of them. The high ones: a template could crash the process (a stack overflow, or memory exhausted by deep nesting), a crafted file could make Save write outside the package or overwrite the main document with a header, and a proxy made from removed content still edited it.
