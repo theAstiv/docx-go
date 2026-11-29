@@ -373,6 +373,133 @@ func TestInsertRow_ExtendsVerticalMerge(t *testing.T) {
 	}
 }
 
+// Row XML for the grid-position tests: tc is a plain cell, the others a cell
+// starting or continuing a vertical merge, spanned a cell covering two grid
+// columns, and sdt wraps cells in a cell-level content control.
+const (
+	tcPlain    = `<w:tc><w:p/></w:tc>`
+	tcRestart  = `<w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p/></w:tc>`
+	tcContinue = `<w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>`
+	tcSpanned  = `<w:tc><w:tcPr><w:gridSpan w:val="2"/><w:shd w:val="clear" w:fill="D9E2F3"/></w:tcPr><w:p/></w:tc>`
+)
+
+func sdtCells(tcs ...string) string {
+	return `<w:sdt><w:sdtPr/><w:sdtContent>` + strings.Join(tcs, "") + `</w:sdtContent></w:sdt>`
+}
+
+// gridTable opens a document whose body is one table of cols grid columns
+// with the given rows (the content of each w:tr).
+func gridTable(t *testing.T, cols int, trs ...string) (*docx.Document, *docx.Table) {
+	t.Helper()
+	x := `<w:tbl><w:tblPr/><w:tblGrid>` + strings.Repeat(`<w:gridCol w:w="1000"/>`, cols) + `</w:tblGrid>`
+	for _, tr := range trs {
+		x += `<w:tr>` + tr + `</w:tr>`
+	}
+	d := mustOpen(t, withDocumentXML(t, x+`</w:tbl><w:p/><w:sectPr/>`))
+	var tbl *docx.Table
+	for tb := range d.Body().Tables() {
+		tbl = tb
+	}
+	return d, tbl
+}
+
+func vmerges(r *docx.Row) []docx.VMergeState {
+	var out []docx.VMergeState
+	for _, c := range cells(r) {
+		out = append(out, c.VMerge())
+	}
+	return out
+}
+
+// Removing the row where a merge starts passes the start to the cell below
+// it by grid column, counting the columns of cells in a content control and
+// not counting row-level markup such as a bookmark.
+func TestRowRemove_VerticalMerge_RawCells(t *testing.T) {
+	tests := []struct {
+		name          string
+		cols          int
+		removed, next string
+		want          []docx.VMergeState // typed cells of the next row afterwards
+	}{
+		{
+			name:    "cells before the start in a content control",
+			cols:    3,
+			removed: sdtCells(tcPlain, tcPlain) + tcRestart,
+			next:    tcPlain + tcPlain + tcContinue,
+			want:    []docx.VMergeState{docx.VMergeNone, docx.VMergeNone, docx.VMergeStart},
+		},
+		{
+			name:    "spanned cell in a content control",
+			cols:    3,
+			removed: sdtCells(tcSpanned) + tcRestart,
+			next:    tcPlain + tcContinue + tcContinue,
+			want:    []docx.VMergeState{docx.VMergeNone, docx.VMergeContinue, docx.VMergeStart},
+		},
+		{
+			name:    "bookmark before the cells",
+			cols:    2,
+			removed: `<w:bookmarkStart w:id="1" w:name="b"/><w:bookmarkEnd w:id="1"/>` + tcPlain + tcRestart,
+			next:    tcPlain + tcContinue,
+			want:    []docx.VMergeState{docx.VMergeNone, docx.VMergeStart},
+		},
+		{
+			name:    "start inside a content control",
+			cols:    2,
+			removed: sdtCells(tcRestart) + tcPlain,
+			next:    tcContinue + tcPlain,
+			want:    []docx.VMergeState{docx.VMergeStart, docx.VMergeNone},
+		},
+		{
+			name:    "gridBefore",
+			cols:    3,
+			removed: `<w:trPr><w:gridBefore w:val="1"/></w:trPr>` + tcPlain + tcRestart,
+			next:    tcPlain + tcContinue + tcContinue,
+			want:    []docx.VMergeState{docx.VMergeNone, docx.VMergeContinue, docx.VMergeStart},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, tbl := gridTable(t, tt.cols, tt.removed, tt.next, strings.Repeat(tcPlain, tt.cols))
+			if err := rows(tbl)[0].Remove(); err != nil {
+				t.Fatal(err)
+			}
+			if got := vmerges(rows(tbl)[0]); !slices.Equal(got, tt.want) {
+				t.Errorf("next row merge states %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// A new row copies the cells of a neighbour that sit in a content control
+// (as plain cells), with their spans and formatting, and joins a merge by
+// grid column.
+func TestInsertRow_RawCells(t *testing.T) {
+	_, tbl := gridTable(t, 4,
+		tcPlain+tcPlain+tcPlain+tcRestart,
+		sdtCells(tcSpanned, tcPlain)+tcContinue,
+	)
+	nr := tbl.InsertRow(1, docx.RowOptions{})
+	nc := cells(nr)
+	if len(nc) != 3 {
+		t.Fatalf("new row has %d cells, want 3", len(nc))
+	}
+	if nc[0].ColSpan() != 2 || nc[0].Shading() != "D9E2F3" {
+		t.Errorf("first cell: span %d, shading %q; want 2, D9E2F3", nc[0].ColSpan(), nc[0].Shading())
+	}
+	want := []docx.VMergeState{docx.VMergeNone, docx.VMergeNone, docx.VMergeContinue}
+	if got := vmerges(nr); !slices.Equal(got, want) {
+		t.Errorf("new row merge states %v, want %v", got, want)
+	}
+
+	// Appending after a row that begins with a bookmark and skips a column.
+	_, tbl = gridTable(t, 3,
+		`<w:trPr><w:gridBefore w:val="1"/></w:trPr><w:bookmarkStart w:id="1" w:name="b"/>`+tcPlain+sdtCells(tcPlain)+`<w:bookmarkEnd w:id="1"/>`,
+	)
+	if n := len(cells(tbl.InsertRow(1, docx.RowOptions{}))); n != 2 {
+		t.Errorf("appended row has %d cells, want 2", n)
+	}
+}
+
 func TestInsertParagraphs(t *testing.T) {
 	d := threeParas()
 	b := paras(d)[1]

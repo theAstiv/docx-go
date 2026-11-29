@@ -214,22 +214,32 @@ func nextTypedRow(t *wml.CT_Tbl, after int) *wml.CT_Tr {
 	return nil
 }
 
-// gridCells maps each typed cell of a row to the grid column it starts in.
-func gridCells(tr *wml.CT_Tr) map[int]*wml.CT_Tc {
-	col := 0
-	if tr.TrPr != nil {
-		col = gridCount(tr.TrPr.GridBefore(), 0)
-	}
+// gridCells maps each typed cell of a row to the grid column it starts in,
+// counting w:gridBefore and the columns of cells inside raw row content (a
+// cell-level content control or custom XML element) as findCell does;
+// row-level markup such as a bookmark covers no column. With copies set,
+// the cells inside raw content are included too, as detached typed copies
+// (wml.RawTableCell.Cells): good for reading their properties, not for
+// changing the document.
+func gridCells(tr *wml.CT_Tr, copies bool) map[int]*wml.CT_Tc {
+	col := gridBeforeOf(tr)
 	out := map[int]*wml.CT_Tc{}
 	for _, c := range tr.Children {
-		span := 1
-		if tc, ok := c.(*wml.CT_Tc); ok {
-			out[col] = tc
-			if tc.TcPr != nil {
-				span = gridCount(tc.TcPr.GridSpan(), 1)
+		switch el := c.(type) {
+		case *wml.CT_Tc:
+			out[col] = el
+			col += gridSpanOf(el)
+		case *wml.RawTableCell:
+			n := el.GridColumns()
+			if copies {
+				at := col
+				for _, tc := range el.Cells() {
+					out[at] = tc
+					at += gridSpanOf(tc)
+				}
 			}
+			col += min(gridCount(&n, 0), maxGridColumns)
 		}
-		col += span
 	}
 	return out
 }
@@ -253,10 +263,12 @@ func vmergeState(tc *wml.CT_Tc) VMergeState {
 }
 
 // passMergeStart makes each cell of next that continues a vertical merge
-// started in removed the new start of that merge.
+// started in removed the new start of that merge. A start inside raw content
+// of removed counts; a continuing cell inside raw content of next is left
+// as it is (raw content is not edited).
 func passMergeStart(removed, next *wml.CT_Tr) {
-	below := gridCells(next)
-	for col, tc := range gridCells(removed) {
+	below := gridCells(next, false)
+	for col, tc := range gridCells(removed, true) {
 		if vmergeState(tc) != VMergeStart {
 			continue
 		}
@@ -336,7 +348,9 @@ func (p *Paragraph) InsertTableAfter(rows, cols int, opts TableOptions) *Table {
 // The row copies the structure of its neighbour (the row now at i, or the
 // last row when appending): the same cells with their spans, widths,
 // borders and shading, and the first paragraph's formatting, each cell
-// holding one empty paragraph. Row properties such as height are copied
+// holding one empty paragraph. Cells the neighbour holds inside a content
+// control or custom XML element are copied as plain cells, without the
+// wrapper. Row properties such as height are copied
 // too; opts.Header sets or clears the repeating-header mark. Tracked changes
 // in the copied properties (a tracked row or cell insertion, a formatting
 // change) are not copied: the new row is not a revision. A cell joins a
@@ -394,9 +408,9 @@ func newRowLike(ref, below *wml.CT_Tr, tbl *wml.CT_Tbl, opts RowOptions) *wml.CT
 
 	var belowCells map[int]*wml.CT_Tc
 	if below != nil {
-		belowCells = gridCells(below)
+		belowCells = gridCells(below, true)
 	}
-	refCells := gridCells(ref)
+	refCells := gridCells(ref, true)
 	cols := make([]int, 0, len(refCells))
 	for col := range refCells {
 		cols = append(cols, col)

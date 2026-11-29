@@ -12,6 +12,10 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 - Bookmark names are compared ignoring case, as Word compares them. `Paragraph.AddBookmark("Intro")` succeeded when the document already had `intro` (in any story, including raw content and footnotes), which Word treats as the same bookmark; it now fails with `ErrDuplicateBookmark`. The new bookmark keeps its name as written. `Document.Bookmark(name)` returns the bookmark with exactly that name if there is one, else the first whose name differs only in case.
 - Templating: removing a bookmark no longer warns that a cross-reference points at it when another bookmark in the filled document still has its name in another case (`Target` removed, `TARGET` kept), since the reference resolves to that one.
 
+**Editing**
+
+- `Row.Remove` and `Table.InsertRow` find a cell's grid column by the columns cells actually cover. Cells inside a cell-level content control or custom XML element counted as one column whatever their number and `w:gridSpan`, and row-level markup such as a bookmark counted as one. Removing the row where a vertical merge starts could then leave the continuing cell below without a start, or make the wrong cell the new start. `InsertRow` left out the neighbour's cells that sit in a content control (a row of an `sdt` with two cells and one plain cell was copied as one cell); they are now copied as plain cells with their spans and formatting, and join a vertical merge by grid column. A merge that starts inside a content control is passed down on removal; a continuing cell inside one below is not edited.
+
 ## v0.5.1: review fixes
 
 A review of v0.5.0 found 5 high, 11 medium and 17 low-severity defects; this release fixes all of them. The high ones: a template could crash the process (a stack overflow, or memory exhausted by deep nesting), a crafted file could make Save write outside the package or overwrite the main document with a header, and a proxy made from removed content still edited it.

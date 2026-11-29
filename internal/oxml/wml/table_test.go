@@ -81,6 +81,39 @@ func TestRawTableCell_GridColumns(t *testing.T) {
 	}
 }
 
+func TestRawTableCell_Cells(t *testing.T) {
+	const w = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`
+	src := `<w:customXml ` + w + ` w:element="x"><w:sdt><w:sdtContent>` +
+		`<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc>` +
+		`<w:tc><w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc>` +
+		`</w:sdtContent></w:sdt></w:customXml>`
+	var rc wml.RawTableCell
+	if err := xml.Unmarshal([]byte(src), &rc); err != nil {
+		t.Fatal(err)
+	}
+	cs := rc.Cells()
+	if len(cs) != 2 {
+		t.Fatalf("Cells() returned %d cells, want 2 (a nested table's cell is not the row's)", len(cs))
+	}
+	if cs[0].TcPr == nil || cs[0].TcPr.GridSpan() == nil || *cs[0].TcPr.GridSpan() != 2 {
+		t.Error("first cell lost its gridSpan")
+	}
+	if cs[0].Text() != "a" || !strings.HasSuffix(cs[1].Text(), "b") {
+		t.Errorf("cell text %q, %q", cs[0].Text(), cs[1].Text())
+	}
+
+	var bm wml.RawTableCell
+	if err := xml.Unmarshal([]byte(`<w:bookmarkStart `+w+` w:id="1" w:name="b"/>`), &bm); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(bm.Cells()); n != 0 {
+		t.Errorf("bookmark Cells() = %d cells, want 0", n)
+	}
+	if (*wml.RawTableCell)(nil).Cells() != nil {
+		t.Error("nil Cells() != nil")
+	}
+}
+
 // ── CT_TrPr ──────────────────────────────────────────────────────────────
 
 func TestCT_TrPr_RoundTrip_Empty(t *testing.T) {
