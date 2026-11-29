@@ -192,7 +192,8 @@ func TestImage_SetSizeKeepsPictureTransformInStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	img.SetSize(123456, 654321)
-	img.SetSize(0, 5) // ignored: must be positive
+	img.SetSize(0, 5)                   // ignored: must be positive
+	img.SetSize(maxImageExtent+1, 1000) // ignored: above the schema maximum
 	img.SetAltText("new alt")
 
 	xml := string(partXML(t, d, "word/document.xml"))
@@ -351,6 +352,22 @@ func TestImage_JPEGAndGIF(t *testing.T) {
 	}
 }
 
+// maxImageExtent is the largest ST_PositiveCoordinate value (ECMA-376
+// 20.1.10.42), the limit for an image's width and height in EMU.
+const maxImageExtent docx.EMU = 27273042316900
+
+// An image exactly at the schema maximum is accepted.
+func TestImage_MaxExtent(t *testing.T) {
+	run := docx.New().Body().AddParagraph().AddRun("")
+	img, err := run.AddImage(bytes.NewReader(pngBytes(t, 4, 4, 1)), docx.ImageOptions{Width: maxImageExtent, Height: maxImageExtent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h := img.Size(); w != maxImageExtent || h != maxImageExtent {
+		t.Errorf("size = %d x %d", w, h)
+	}
+}
+
 func TestImage_Errors(t *testing.T) {
 	d := docx.New()
 	run := d.Body().AddParagraph().AddRun("")
@@ -368,6 +385,10 @@ func TestImage_Errors(t *testing.T) {
 		{"empty", nil, docx.ImageOptions{}, docx.ErrUnsupportedImage},
 		{"negative width", good, docx.ImageOptions{Width: -1}, docx.ErrInvalidImageSize},
 		{"negative height", good, docx.ImageOptions{Height: -5}, docx.ErrInvalidImageSize},
+		// Above ST_PositiveCoordinate's maximum (review M10).
+		{"huge width", good, docx.ImageOptions{Width: 1 << 60}, docx.ErrInvalidImageSize},
+		{"huge height", good, docx.ImageOptions{Width: 100, Height: maxImageExtent + 1}, docx.ErrInvalidImageSize},
+		{"huge derived width", pngBytes(t, 200, 100, 0), docx.ImageOptions{Height: maxImageExtent}, docx.ErrInvalidImageSize},
 	}
 	for _, c := range cases {
 		if _, err := run.AddImage(bytes.NewReader(c.data), c.opts); !errors.Is(err, c.want) {

@@ -80,24 +80,50 @@ func (p *Paragraph) ClearList() {
 // proxy, or nil if this paragraph does not carry a section break.
 // This is a read-only accessor; it never mutates the document.
 // Use AddSectionBreak to create a section break on a paragraph that lacks one.
+// For a paragraph outside the body's top level (one Word ignores section
+// breaks in), the Section's SetHeader and SetFooter return nil.
 func (p *Paragraph) SectionBreak() *Section {
 	if p.p.PPr == nil || p.p.PPr.SectPr == nil {
 		return nil
 	}
-	return &Section{sectPr: p.p.PPr.SectPr, pkg: p.pkg()}
+	var pkg *parts.Package
+	if p.inBody() {
+		pkg = p.pkg()
+	}
+	return &Section{sectPr: p.p.PPr.SectPr, pkg: pkg}
 }
 
 // AddSectionBreak ensures this paragraph carries an embedded w:sectPr and
 // returns a Section proxy backed by it.  If the paragraph already has a
 // section break the existing one is returned unchanged.
-// The returned Section supports page geometry and, for a paragraph that
-// belongs to a document, headers and footers of its own.
+// The returned Section supports page geometry and headers and footers of
+// its own.
+//
+// Only a paragraph at the top level of the document body can end a section:
+// Word ignores a section break in a table cell, header or footer, and a
+// header reference there would name a relationship the part does not have.
+// For any other paragraph (including one no longer in the document) nothing
+// is written: the returned Section is detached, its settings go nowhere, and
+// its SetHeader and SetFooter return nil.
 func (p *Paragraph) AddSectionBreak() *Section {
+	if !p.inBody() {
+		return &Section{sectPr: wml.DefaultSectPr(), pkg: nil}
+	}
 	ppr := p.Format().ppr()
 	if ppr.SectPr == nil {
 		ppr.SectPr = wml.DefaultSectPr()
 	}
 	return &Section{sectPr: ppr.SectPr, pkg: p.pkg()}
+}
+
+// inBody reports whether the paragraph is a top-level child of the
+// document body, the only place a paragraph-level section break applies.
+func (p *Paragraph) inBody() bool {
+	if p.st == nil {
+		return false
+	}
+	list, _, ok := p.st.locateBlock(p.p, p.hint())
+	return ok && p.st.isBody(list)
 }
 
 // pkg returns the package the paragraph belongs to, or nil.

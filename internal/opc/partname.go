@@ -27,19 +27,37 @@ func checkPartName(name string) error {
 }
 
 // IsPartName reports whether name (unrooted, as parts are stored) may name an
-// ordinary part: a valid part name that is not a relationships part, a
+// ordinary part: a valid part name that is not a ".rels" file in a "_rels"
+// folder (relationships parts, and the opaque "<dir>/_rels/.rels"), a
 // "_rels" folder, or the content types stream, which the package writes
 // itself.
 func IsPartName(name string) bool {
-	return checkPartName(name) == nil && !isRelsFile(name) &&
+	return checkPartName(name) == nil && !relsShaped(name) &&
 		!strings.EqualFold(path.Base(name), "_rels") &&
 		!strings.EqualFold(name, contentTypesName)
 }
 
 // isRelsFile reports whether name is a relationships part: a file named
-// "<source>.rels" in a "_rels" folder. Other files ending in ".rels" are
+// "<source>.rels" in a "_rels" folder, where <source> is not empty except
+// for the package's own "_rels/.rels". Other files ending in ".rels" are
 // ordinary parts.
+//
+// "word/_rels/.rels" would hold the relationships of the folder "word/",
+// which is not a part name (ECMA-376 Part 2, 9.3.1 names a relationships
+// part after its source part). Treating it as one rewrote it on save as
+// "word/_rels/word.rels"; as an ordinary part it is kept as it was.
 func isRelsFile(name string) bool {
+	if !relsShaped(name) {
+		return false
+	}
+	dir, file := path.Split(name)
+	return len(file) > len(".rels") || len(dir) == len("_rels/")
+}
+
+// relsShaped reports whether name is a ".rels" file in a "_rels" folder,
+// whether or not it names a source part. IsPartName refuses all of these,
+// so a relationship target never names one, even "word/_rels/.rels".
+func relsShaped(name string) bool {
 	dir, file := path.Split(name)
 	return strings.HasSuffix(strings.ToLower(file), ".rels") &&
 		strings.EqualFold(path.Base(strings.TrimSuffix(dir, "/")), "_rels") && dir != ""

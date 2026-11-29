@@ -82,6 +82,10 @@ func TestRelsFileNames(t *testing.T) {
 		{"word/foo.rels", false, ""},
 		{"foo.rels", false, ""},
 		{"word/rels/x.rels", false, ""},
+		// The source would be the folder "word/", which is not a part
+		// name; only the package itself has "_rels/.rels".
+		{"word/_rels/.rels", false, ""},
+		{"word/_RELS/.RELS", false, ""},
 	}
 	for _, tc := range cases {
 		if got := isRelsFile(tc.name); got != tc.isRels {
@@ -142,6 +146,95 @@ func TestOpen_RelsEdgeCases(t *testing.T) {
 	if pkg.RelsErr("word/x.xml") != nil || strings.Contains(string(pkg.Part("word/_rels/x.xml.rels")), bad) {
 		t.Error("RelsErr still set after the set was replaced")
 	}
+}
+
+// saveNames saves pkg and returns the entry names of the written ZIP. It
+// fails the test if two entries name the same part ignoring case.
+func saveNames(t *testing.T, pkg *Package) []string {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := pkg.Save(&buf); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(zr.File))
+	seen := map[string]string{}
+	for _, f := range zr.File {
+		if prev, dup := seen[strings.ToLower(f.Name)]; dup {
+			t.Errorf("saved %q and %q, the same part", prev, f.Name)
+		}
+		seen[strings.ToLower(f.Name)] = f.Name
+		names = append(names, f.Name)
+	}
+	if _, err := OpenBytes(buf.Bytes()); err != nil {
+		t.Errorf("reopening the saved package: %v", err)
+	}
+	return names
+}
+
+// L15: "word/_rels/.rels" would hold the relationships of the folder
+// "word/", which is not a part. It is kept as an ordinary part under its own
+// name instead of being rewritten as "word/_rels/word.rels".
+func TestOpen_FolderRelsIsOrdinaryPart(t *testing.T) {
+	const folderRels = `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="t" Target="a.xml"/></Relationships>`
+	data := zipList(t, contentTypesName, ctXML, "_rels/.rels", rootRel, "word/_rels/.rels", folderRels)
+	pkg, err := OpenBytes(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(pkg.Part("word/_rels/.rels")) != folderRels {
+		t.Error("word/_rels/.rels was not kept as a part")
+	}
+	names := saveNames(t, pkg)
+	found := map[string]bool{}
+	for _, n := range names {
+		found[n] = true
+	}
+	if !found["word/_rels/.rels"] || found["word/_rels/word.rels"] {
+		t.Errorf("saved entries %v, want word/_rels/.rels and no word/_rels/word.rels", names)
+	}
+}
+
+// L16: replacing a malformed relationships set through a case variant of its
+// source's name drops the malformed bytes, so the package is not written with
+// two entries for one part.
+func TestRels_ReplacesBadRelsCaseInsensitively(t *testing.T) {
+	data := zipList(t, contentTypesName, ctXML, "_rels/.rels", rootRel,
+		"word/x.xml", "<x/>", "word/_rels/x.xml.rels", "not xml")
+	pkg, err := OpenBytes(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg.Rels("Word/X.xml").Add(RelTypeImage, "media/a.png", "")
+	if err := pkg.RelsErr("word/x.xml"); err != nil {
+		t.Errorf("RelsErr = %v after the set was replaced", err)
+	}
+	saveNames(t, pkg)
+}
+
+// L16: Restore puts back the malformed relationships sets the snapshot saw,
+// so RelsErr still reports them and a later replacement drops their bytes.
+func TestRestore_KeepsBadRels(t *testing.T) {
+	data := zipList(t, contentTypesName, ctXML, "_rels/.rels", rootRel,
+		"word/x.xml", "<x/>", "word/_rels/x.xml.rels", "not xml")
+	pkg, err := OpenBytes(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := pkg.Snapshot()
+	pkg.Rels("word/x.xml").Add(RelTypeImage, "media/a.png", "")
+	pkg.Restore(s)
+	if pkg.RelsErr("word/x.xml") == nil {
+		t.Error("RelsErr = nil after Restore; the malformed set was forgotten")
+	}
+	if string(pkg.Part("word/_rels/x.xml.rels")) != "not xml" {
+		t.Error("malformed relationships bytes not restored")
+	}
+	pkg.Rels("word/x.xml").Add(RelTypeImage, "media/b.png", "")
+	saveNames(t, pkg)
 }
 
 func TestContentTypes_CaseInsensitive(t *testing.T) {

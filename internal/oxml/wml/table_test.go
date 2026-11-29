@@ -46,6 +46,41 @@ func TestCT_TblPr_StyleID_Accessors(t *testing.T) {
 	}
 }
 
+// ── RawTableCell ─────────────────────────────────────────────────────────
+
+func TestRawTableCell_GridColumns(t *testing.T) {
+	const w = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`
+	span := func(n string) string { return `<w:tc><w:tcPr><w:gridSpan w:val="` + n + `"/></w:tcPr><w:p/></w:tc>` }
+	tests := []struct {
+		name, xml string
+		want      int64
+	}{
+		{"bookmark", `<w:bookmarkStart ` + w + ` w:id="1" w:name="b"/>`, 0},
+		{"sdt, one cell", `<w:sdt ` + w + `><w:sdtPr/><w:sdtContent><w:tc><w:p/></w:tc></w:sdtContent></w:sdt>`, 1},
+		{"sdt, spanned and plain", `<w:sdt ` + w + `><w:sdtContent>` + span("2") + `<w:tc><w:p/></w:tc></w:sdtContent></w:sdt>`, 3},
+		{"customXml in sdt", `<w:customXml ` + w + ` w:element="x"><w:sdt><w:sdtContent>` + span("3") + `</w:sdtContent></w:sdt></w:customXml>`, 3},
+		{"zero span counts 1", `<w:sdt ` + w + `><w:sdtContent>` + span("0") + `</w:sdtContent></w:sdt>`, 1},
+		{"hostile span clamped", `<w:sdt ` + w + `><w:sdtContent>` + span("9223372036854775807") + `</w:sdtContent></w:sdt>`, wml.MaxGridColumns},
+		{"sum clamped", `<w:sdt ` + w + `><w:sdtContent>` + span("40") + span("40") + `</w:sdtContent></w:sdt>`, wml.MaxGridColumns},
+		// The cells of a table nested in a cell are not the row's.
+		{"nested table ignored", `<w:sdt ` + w + `><w:sdtContent><w:tc><w:tbl><w:tr>` + span("5") + `</w:tr></w:tbl><w:p/></w:tc></w:sdtContent></w:sdt>`, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var rc wml.RawTableCell
+			if err := xml.Unmarshal([]byte(tt.xml), &rc); err != nil {
+				t.Fatal(err)
+			}
+			if got := rc.GridColumns(); got != tt.want {
+				t.Errorf("GridColumns() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+	if got := (*wml.RawTableCell)(nil).GridColumns(); got != 0 {
+		t.Errorf("nil GridColumns() = %d, want 0", got)
+	}
+}
+
 // ── CT_TrPr ──────────────────────────────────────────────────────────────
 
 func TestCT_TrPr_RoundTrip_Empty(t *testing.T) {
@@ -272,4 +307,72 @@ func TestCT_Tr_TblPrExStaysBeforeTrPr(t *testing.T) {
 	if ex, pr := strings.Index(string(out), "tblPrEx"), strings.Index(string(out), "trPr"); ex < 0 || pr < 0 || ex > pr {
 		t.Errorf("tblPrEx must precede trPr (xs:sequence): %s", out)
 	}
+}
+
+// RemoveRevision drops tracked-change markup from row, cell and paragraph
+// properties and keeps everything else; the result still round-trips.
+func TestRemoveRevision_PropertyElements(t *testing.T) {
+	const rev = ` w:id="9" w:author="A"`
+	cases := []struct {
+		name xml.Name
+		src  string
+		gone []string
+		kept []string
+		el   interface{ RemoveRevision() }
+	}{
+		{
+			name: trPrName,
+			src:  `<w:trPr xmlns:w="` + ns.W + `"><w:trHeight w:val="500"/><w:ins` + rev + `/><w:del` + rev + `/><w:trPrChange` + rev + `><w:trPr/></w:trPrChange></w:trPr>`,
+			gone: []string{"ins", "del", "trPrChange"},
+			kept: []string{"trHeight"},
+			el:   new(wml.CT_TrPr),
+		},
+		{
+			name: tcPrName,
+			src: `<w:tcPr xmlns:w="` + ns.W + `"><w:shd w:fill="FF0000"/><w:cellIns` + rev + `/><w:cellDel` + rev + `/>` +
+				`<w:cellMerge` + rev + ` w:vMerge="cont"/><w:tcPrChange` + rev + `><w:tcPr/></w:tcPrChange></w:tcPr>`,
+			gone: []string{"cellIns", "cellDel", "cellMerge", "tcPrChange"},
+			kept: []string{"shd"},
+			el:   new(wml.CT_TcPr),
+		},
+		{
+			name: ns.Qn("w:pPr"),
+			src: `<w:pPr xmlns:w="` + ns.W + `"><w:jc w:val="center"/><w:rPr><w:b/><w:ins` + rev + `/><w:del` + rev + `/>` +
+				`<w:moveFrom` + rev + `/><w:moveTo` + rev + `/><w:rPrChange` + rev + `><w:rPr/></w:rPrChange></w:rPr>` +
+				`<w:pPrChange` + rev + `><w:pPr/></w:pPrChange></w:pPr>`,
+			gone: []string{"ins", "del", "moveFrom", "moveTo", "rPrChange", "pPrChange"},
+			kept: []string{"jc", "rPr", "b"},
+			el:   new(wml.CT_PPr),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name.Local, func(t *testing.T) {
+			el := tc.el
+			if err := xml.Unmarshal([]byte(tc.src), el); err != nil {
+				t.Fatal(err)
+			}
+			el.RemoveRevision()
+			out, err := xml.Marshal(el)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := string(out)
+			for _, g := range tc.gone {
+				if strings.Contains(s, "<"+g+" ") || strings.Contains(s, "<"+g+">") || strings.Contains(s, ":"+g+" ") || strings.Contains(s, ":"+g+">") {
+					t.Errorf("%s left in %s", g, s)
+				}
+			}
+			for _, k := range tc.kept {
+				if !strings.Contains(s, k) {
+					t.Errorf("%s lost from %s", k, s)
+				}
+			}
+		})
+	}
+	var p wml.CT_PPr
+	if err := xml.Unmarshal([]byte(cases[2].src), &p); err != nil {
+		t.Fatal(err)
+	}
+	p.RemoveRevision()
+	roundtrip.Verify[*wml.CT_PPr](t, &p, ns.Qn("w:pPr"))
 }
