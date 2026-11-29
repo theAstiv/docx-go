@@ -173,9 +173,14 @@ func (p *Package) Rels(partPath string) *Rels {
 			return r
 		}
 	}
-	if bad, ok := p.badRels[partPath]; ok {
-		delete(p.parts, bad.name)
-		delete(p.badRels, partPath)
+	for src, bad := range p.badRels {
+		// Matched ignoring case like the sets above: a case variant left
+		// in place would be saved next to the new set as a second entry
+		// for the same part.
+		if strings.EqualFold(src, partPath) {
+			delete(p.parts, bad.name)
+			delete(p.badRels, src)
+		}
 	}
 	r := &Rels{}
 	p.rels[partPath] = r
