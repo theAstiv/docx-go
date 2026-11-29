@@ -44,6 +44,12 @@ func FuzzTemplateExecute(f *testing.F) {
 		`<w:tbl><w:tblPr/><w:tblGrid/><w:tr><w:tc><w:p><w:r><w:t>{{#if t}}a</w:t></w:r></w:p></w:tc></w:tr>` +
 			`<w:tr><w:tc><w:p><w:r><w:t>{{else}}b{{/if}}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
 		`<w:p><w:r><w:t>{{else}}</w:t></w:r></w:p><w:p><w:r><w:t>{{#if t}}</w:t></w:r></w:p><w:p><w:r><w:t>{{else}}</w:t></w:r></w:p>`,
+		// Row ranges stacked at both edges, with an else, a hyperlink and a
+		// tab between the tags.
+		`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>{{#each rows}} {{#if .on}}</w:t></w:r><w:r><w:t>{{#unless t}}a</w:t></w:r></w:p></w:tc>` +
+			`<w:tc><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr>` +
+			`<w:tr><w:tc><w:p><w:r><w:t>{{else}}{{#if t}}c</w:t></w:r></w:p></w:tc>` +
+			`<w:tc><w:p><w:hyperlink w:anchor="h"><w:r><w:t>d{{/if}}</w:t></w:r></w:hyperlink><w:r><w:t>{{/unless}}</w:t><w:tab/><w:t>{{/if}}{{/each}}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
 		`<w:p><w:r><w:t>{{n | number 2 "." ","}} {{a | upper | default "—"}} {{missing | currency “€”}}</w:t></w:r></w:p>`,
 		`<w:p><w:r><w:t>{{a | date "2006"}} {{n | shout}} {{t | number 2.5}} {{a | default 'x | y'}}</w:t></w:r></w:p>`,
 		`<w:p><w:r><w:t>x{{#if t}}a</w:t><w:tab/><w:t>{{else}}b{{/if}}y {{#unless t}}c{{/unless}}</w:t></w:r></w:p>`,

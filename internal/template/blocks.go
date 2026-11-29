@@ -605,24 +605,34 @@ type rowEdges struct {
 	open, els, close           tag
 	hasOpen, hasElse, hasClose bool
 	lead, trail                []tag
+	// leadNext and trailNext, when not nil, let the row's edges be worked
+	// out without lexing again once its visible open or else (leadNext) or
+	// close (trailNext) is stripped (afterStrip).
+	leadNext, trailNext *edgeLex
+}
+
+// edgeLex is the lexed edge text of one side of a row whose visible edge
+// tag is followed (or preceded) by hidden ones. Stripping an edge tag
+// removes exactly its text from the edge text, so the edge text and its
+// tags at the next level are a window of this one: text[lo:] and tags for
+// the lead side, text and tags cut at the end for the trail side.
+type edgeLex struct {
+	text string // the trimmed edge text tags were lexed from
+	tags []tag  // tags[0] (lead) or tags[len-1] (trail) is the visible tag
+	lo   int    // lead side: the current trimmed edge text is text[lo:]
 }
 
 // edges returns a row's edge tags. Row ranges are found level by level (an
 // edge tag shows once the range around it has stripped its own), so each
 // level looks at every row of its body again; the result is kept until the
 // row is stripped, so a row's text is lexed once per strip, not once per
-// level.
+// level. A row whose edges hold stacked tags is lexed once: stripRowEdge
+// works out the next level's edges from this level's (afterStrip).
 func (en *engine) edges(row *wml.CT_Tr) rowEdges {
 	if e, ok := en.rowEdgeMemo[row]; ok {
 		return e
 	}
-	var e rowEdges
-	e.open, e.hasOpen = en.rowOpen(row)
-	if !e.hasOpen {
-		e.els, e.hasElse = rowElse(row)
-	}
-	e.close, e.hasClose = en.rowClose(row)
-	e.lead, e.trail = en.hiddenEdges(row, e)
+	e := en.lexEdges(row)
 	if en.rowEdgeMemo == nil {
 		en.rowEdgeMemo = map[*wml.CT_Tr]rowEdges{}
 	}
@@ -630,49 +640,161 @@ func (en *engine) edges(row *wml.CT_Tr) rowEdges {
 	return e
 }
 
-// hiddenEdges returns the row-edge tags that later levels will see in row
-// once this level's are stripped: the open and else tags right after the
-// visible open or else at the start of the first cell (lead), and the close
-// tags right before the visible close at the end of the last cell (trail,
-// in text order). In `{{#each a}}{{#if .x}}X`, {{#if .x}} is in lead. A tag
+// lexEdges computes a row's edge tags from its text.
+func (en *engine) lexEdges(row *wml.CT_Tr) rowEdges {
+	var e rowEdges
+	e.open, e.hasOpen = en.rowOpen(row)
+	if !e.hasOpen {
+		e.els, e.hasElse = rowElse(row)
+	}
+	e.close, e.hasClose = en.rowClose(row)
+	en.hiddenEdges(row, &e)
+	return e
+}
+
+// hiddenEdges sets the row-edge tags that later levels will see in row once
+// this level's are stripped: the open and else tags right after the visible
+// open or else at the start of the first cell (lead), and the close tags
+// right before the visible close at the end of the last cell (trail, in
+// text order). In `{{#each a}}{{#if .x}}X`, {{#if .x}} is in lead. A tag
 // ends the sequence when, once revealed, it would not be a row edge: when
 // it pairs inside its own paragraph (an inline range), or when it would be
 // alone in its paragraph and pair with a marker paragraph of the same cell.
-func (en *engine) hiddenEdges(row *wml.CT_Tr, e rowEdges) (lead, trail []tag) {
+func (en *engine) hiddenEdges(row *wml.CT_Tr, e *rowEdges) {
+	firstCell, lastCell := edgeCell(row, true), edgeCell(row, false)
 	if e.hasOpen || e.hasElse {
 		vis := e.open
 		if !e.hasOpen {
 			vis = e.els
 		}
-		cell := edgeCell(row, true)
-		p, _ := cell.Children[0].(*wml.CT_P) // rowOpen/rowElse found one
-		lead = en.hiddenRun(cell, 0, p, vis, true)
+		p, _ := firstCell.Children[0].(*wml.CT_P) // rowOpen/rowElse found one
+		var next bool
+		e.lead, next = en.hiddenRun(firstCell, 0, p, vis, true)
+		if next && firstCell != lastCell {
+			e.leadNext = nextLex(p, vis, true)
+		}
 	}
 	if e.hasClose {
-		cell := edgeCell(row, false)
-		last := len(cell.Children) - 1
-		p, _ := cell.Children[last].(*wml.CT_P) // rowClose found one
-		trail = en.hiddenRun(cell, last, p, e.close, false)
+		last := len(lastCell.Children) - 1
+		p, _ := lastCell.Children[last].(*wml.CT_P) // rowClose found one
+		var next bool
+		e.trail, next = en.hiddenRun(lastCell, last, p, e.close, false)
+		if next && firstCell != lastCell {
+			e.trailNext = nextLex(p, e.close, false)
+		}
 	}
-	return lead, trail
+}
+
+// nextLex returns the lexed edge text of p's start (first) or end, for
+// afterStrip, or nil when p holds a field character. The visible tag vis
+// must be its first (last) tag, as rowOpen, rowElse and rowClose found it.
+//
+// Without field characters, every w:t of p shows in p's text, so the tag
+// stripRowEdge removes is the one at the edge of the edge text and of p's
+// text. Fields hide the text of their instructions, so the w:t it edits
+// might not be the one that showed the tag.
+func nextLex(p *wml.CT_P, vis tag, first bool) *edgeLex {
+	for _, m := range wml.MarksIn(p) {
+		if m.Kind == wml.MarkFldChar {
+			return nil
+		}
+	}
+	text := strings.TrimLeft(edgeText(p, true), " \t")
+	if !first {
+		text = strings.TrimRight(edgeText(p, false), " \t")
+	}
+	tags, _ := lexTags(text)
+	if len(tags) < 2 {
+		return nil
+	}
+	if first && (tags[0].start != 0 || tags[0].text != vis.text) {
+		return nil
+	}
+	if t := tags[len(tags)-1]; !first && (t.end != len(text) || t.text != vis.text) {
+		return nil
+	}
+	return &edgeLex{text: text, tags: tags, lo: 0}
+}
+
+// afterStrip returns the edges of the row once t, its visible open or else
+// (open) or close tag, is stripped, without lexing the row again, and false
+// when they must be lexed. It returns what lexEdges would:
+//
+//   - The edge text loses exactly t's text, so its tags are this level's
+//     without t: lexing reads text left to right, so the tags after a
+//     leading tag do not depend on it, and the tags before a trailing one
+//     ended before it (one scanned past its end for a closing quote stops
+//     there anyway, the text after it being spaces and tabs).
+//   - p's block tags lose t likewise, and t was not paired inside p, so the
+//     inline ranges of the rest are unchanged: the next tag passes rowOpen's
+//     (rowClose's) checks just when hiddenRun put it in lead (trail), and
+//     the next level's hidden tags are the rest of lead (trail).
+//   - The other side is in another cell (nextLex is only set then), which
+//     stripping does not touch.
+func (e rowEdges) afterStrip(t tag, open bool) (rowEdges, bool) {
+	d := e
+	if open {
+		vis := e.open
+		if !e.hasOpen {
+			vis = e.els
+		}
+		lx := e.leadNext
+		if lx == nil || (!e.hasOpen && !e.hasElse) || len(e.lead) == 0 || len(lx.tags) < 2 || t.text != vis.text {
+			return rowEdges{}, false
+		}
+		rest := lx.text[lx.tags[0].end:]
+		lo := lx.tags[0].end + len(rest) - len(strings.TrimLeft(rest, " \t"))
+		next, h := lx.tags[1], e.lead[0]
+		if next.start != lo || next.text != h.text || next.kind != h.kind {
+			return rowEdges{}, false
+		}
+		d.leadNext = &edgeLex{text: lx.text, tags: lx.tags[1:], lo: lo}
+		d.lead = e.lead[1:]
+		next.start -= lo
+		next.end -= lo
+		d.open, d.els, d.hasOpen, d.hasElse = tag{}, tag{}, false, false
+		if next.kind == tagOpen {
+			d.open, d.hasOpen = next, true
+		} else {
+			d.els, d.hasElse = next, true
+		}
+		return d, true
+	}
+	lx := e.trailNext
+	if lx == nil || !e.hasClose || len(e.trail) == 0 || len(lx.tags) < 2 || t.text != e.close.text {
+		return rowEdges{}, false
+	}
+	n := len(lx.tags)
+	hi := len(strings.TrimRight(lx.text[:lx.tags[n-1].start], " \t"))
+	next, h := lx.tags[n-2], e.trail[len(e.trail)-1]
+	if next.end != hi || next.text != h.text || next.kind != tagClose {
+		return rowEdges{}, false
+	}
+	d.trailNext = &edgeLex{text: lx.text[:hi], tags: lx.tags[:n-1], lo: 0}
+	d.trail = e.trail[:len(e.trail)-1]
+	d.close = next
+	return d, true
 }
 
 // hiddenRun returns, for hiddenEdges, the block tags that follow vis, the
 // edge tag at the start (first) of p, or precede it at the end, in text
-// order. p is paragraph idx of cell.
-func (en *engine) hiddenRun(cell *wml.CT_Tc, idx int, p *wml.CT_P, vis tag, first bool) []tag {
+// order. p is paragraph idx of cell. It also reports whether vis sits at
+// the very edge of p's text and is not part of an inline range, so that
+// stripping it leaves the rest of p's block tags, and their pairing, as
+// they are (afterStrip).
+func (en *engine) hiddenRun(cell *wml.CT_Tc, idx int, p *wml.CT_P, vis tag, first bool) ([]tag, bool) {
 	// rest is the edge text left once vis is stripped. Most rows have no
 	// tag right after vis; they are told apart without lexing.
 	var rest string
 	if first {
 		rest = strings.TrimLeft(strings.TrimPrefix(strings.TrimLeft(edgeText(p, true), " \t"), vis.text), " \t")
 		if !strings.HasPrefix(rest, "{{") {
-			return nil
+			return nil, false
 		}
 	} else {
 		rest = strings.TrimRight(strings.TrimSuffix(strings.TrimRight(edgeText(p, false), " \t"), vis.text), " \t")
 		if !strings.HasSuffix(rest, "}}") {
-			return nil
+			return nil, false
 		}
 	}
 	// The block tags of the paragraph's full text, where inline ranges are
@@ -682,16 +804,20 @@ func (en *engine) hiddenRun(cell *wml.CT_Tc, idx int, p *wml.CT_P, vis tag, firs
 	all, _ := lexTags(text)
 	ptags := blockTagsOf(all)
 	if len(ptags) < 2 {
-		return nil
+		return nil, false
 	}
 	visIdx := 0
 	if !first {
 		visIdx = len(ptags) - 1
 	}
 	if ptags[visIdx].text != vis.text {
-		return nil
+		return nil, false
 	}
 	paired := inlinePaired(ptags)
+	atEdge := ptags[visIdx].start == len(text)-len(strings.TrimLeft(text, " \t"))
+	if !first {
+		atEdge = ptags[visIdx].end == len(strings.TrimRight(text, " \t"))
+	}
 	var out []tag
 	for n := 1; n < len(ptags); n++ {
 		// The n-th block tag from the edge must come next in the edge text,
@@ -739,7 +865,7 @@ func (en *engine) hiddenRun(cell *wml.CT_Tc, idx int, p *wml.CT_P, vis tag, firs
 	if !first {
 		slices.Reverse(out)
 	}
-	return out
+	return out, len(out) > 0 && atEdge && !paired[visIdx]
 }
 
 // inlinePaired reports, for each of a paragraph's block tags, whether it is
@@ -772,8 +898,10 @@ func inlinePaired(tags []tag) []bool {
 // pair, both maps are nil and the visible tags are paired as they are, so
 // pair reports the error.
 func (en *engine) hiddenOwned(rows []wml.TableRowElement) (els, closes map[int]bool) {
+	// The stack holds what pairing reads of an open tag, not the tag: deep
+	// stacks push every hidden open at every level.
 	type openTag struct {
-		t       tag
+		block   string
 		visible bool
 	}
 	var stack []openTag
@@ -786,7 +914,7 @@ func (en *engine) hiddenOwned(rows []wml.TableRowElement) (els, closes map[int]b
 		}
 		e := en.edges(row)
 		if e.hasOpen {
-			stack = append(stack, openTag{t: e.open, visible: true})
+			stack = append(stack, openTag{block: e.open.block, visible: true})
 		}
 		if e.hasElse {
 			if len(stack) == 0 {
@@ -799,20 +927,20 @@ func (en *engine) hiddenOwned(rows []wml.TableRowElement) (els, closes map[int]b
 		for _, t := range e.lead {
 			hidden = true
 			if t.kind == tagOpen {
-				stack = append(stack, openTag{t: t, visible: false})
+				stack = append(stack, openTag{block: t.block, visible: false})
 			} else if len(stack) == 0 {
 				return nil, nil
 			}
 		}
 		for _, t := range e.trail {
 			hidden = true
-			if len(stack) == 0 || stack[len(stack)-1].t.block != t.block {
+			if len(stack) == 0 || stack[len(stack)-1].block != t.block {
 				return nil, nil
 			}
 			stack = stack[:len(stack)-1]
 		}
 		if e.hasClose {
-			if len(stack) == 0 || stack[len(stack)-1].t.block != e.close.block {
+			if len(stack) == 0 || stack[len(stack)-1].block != e.close.block {
 				return nil, nil
 			}
 			if !stack[len(stack)-1].visible {
@@ -1196,12 +1324,27 @@ func (en *engine) stripRowEdge(row *wml.CT_Tr, t tag, open bool) bool {
 		}
 		tx.Content = tx.Content[:len(rest)-len(t.text)] + tx.Content[len(rest):]
 	}
+	e, memo := en.rowEdgeMemo[row]
 	delete(en.rowEdgeMemo, row)
 	if len(cell.Children) > 1 && blankParagraph(p) {
 		cell.Children = append(cell.Children[:idx:idx], cell.Children[idx+1:]...)
+		return true
+	}
+	if memo {
+		if d, ok := e.afterStrip(t, open); ok {
+			en.rowEdgeMemo[row] = d
+			if edgeCheck != nil {
+				edgeCheck(en, row, d, open)
+			}
+		}
 	}
 	return true
 }
+
+// edgeCheck, when set (by tests), is called with the edges afterStrip works
+// out for a row once its open or else (open) or close tag is stripped, to
+// compare them with lexEdges.
+var edgeCheck func(en *engine, row *wml.CT_Tr, derived rowEdges, open bool)
 
 // blankParagraph reports whether p holds nothing but empty text: no other
 // run content, no inline elements other than runs, no section break.

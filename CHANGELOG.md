@@ -4,6 +4,10 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 
 ## Unreleased
 
+### Changed
+
+- Templating: row ranges stacked at one row's edges (`{{#each a}}{{#if .x}}{{#if .y}}…`) are faster. A row's edges used to be lexed again at every nesting level, so the cost grew with the depth times the row's text; now they are lexed once and each level's edge tags are worked out from the level before. 100 stacked levels take about 2 ms instead of 40 ms, and 100 levels in rows with long edge paragraphs 12 ms instead of 160 ms, with about 95% less memory. Results and error reports are unchanged. A paragraph holding a field is still lexed again at every level.
+
 ### Fixed
 
 - The round-trip tests now fail on an element that declares the same namespace prefix, or the default namespace, twice (`xmlns:w14="…" xmlns:w14="…"`). Go's XML decoder accepts such a file, but Word, .NET and libxml2 reject it, so the tests could not have caught a marshaller writing one (as nsfix did before v0.5.1).
