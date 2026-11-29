@@ -27,6 +27,10 @@ func TestLexFormatters(t *testing.T) {
 		{`{{x | number -1.5e2}}`, "x", []call{{name: "number", args: []any{-150.0}}}},
 		{`{{x | upper | default "—"}}`, "x", []call{{name: "upper"}, {name: "default", args: []any{"—"}}}},
 		{`{{x | default ""}}`, "x", []call{{name: "default", args: []any{""}}}},
+		// A data key named image takes formatters; image is a keyword only
+		// before a path (review L5).
+		{`{{image | upper}}`, "image", []call{{name: "upper"}}},
+		{`{{ image  |default "—"}}`, "image", []call{{name: "default", args: []any{"—"}}}},
 	}
 	for _, c := range cases {
 		tags, bad := lexTags(c.in)

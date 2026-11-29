@@ -36,6 +36,8 @@
 // stored once), but not in content controls or text boxes. Adding an image
 // changes the package, so Execute records it first and puts it back if
 // execution fails: a failed Execute still leaves the document unchanged.
+// image is a keyword only before a path: {{image}} and {{image | upper}}
+// are the value of a data key named image.
 //
 // A value tag whose value is a template.Rich writes formatted runs in its
 // place: each RichRun's text with its own bold, italic, underline, colour

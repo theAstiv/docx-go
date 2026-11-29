@@ -148,7 +148,9 @@ func parseTagBody(body string) (tag, string) {
 			t.kind = tagElse
 			return t, ""
 		}
-		if rest, ok := strings.CutPrefix(b, "image "); ok {
+		// "image" is a keyword only before a path: {{image}} and
+		// {{image | upper}} are the value of a data key named image.
+		if rest, ok := strings.CutPrefix(b, "image "); ok && !strings.HasPrefix(strings.TrimSpace(rest), "|") {
 			rest = strings.TrimSpace(rest)
 			if strings.Contains(rest, "|") {
 				return t, formattersOnlyInValues

@@ -27,6 +27,10 @@ func TestLexTags(t *testing.T) {
 			{kind: tagClose, block: "unless", text: "{{/unless}}"},
 		}},
 		{"{{image logo}}", []tag{{kind: tagImage, path: "logo", text: "{{image logo}}"}}},
+		// image alone is the value of the key "image".
+		{"{{image}}", []tag{{kind: tagValue, path: "image", text: "{{image}}"}}},
+		{"{{ image }}", []tag{{kind: tagValue, path: "image", text: "{{ image }}"}}},
+		{"{{image.src}}", []tag{{kind: tagValue, path: "image.src", text: "{{image.src}}"}}},
 		{"{{else}}", []tag{{kind: tagElse, text: "{{else}}"}}},
 		{"{{ else }}", []tag{{kind: tagElse, text: "{{ else }}"}}},
 		{"{{.else}}", []tag{{kind: tagValue, path: ".else", text: "{{.else}}"}}},
