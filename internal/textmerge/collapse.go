@@ -17,8 +17,8 @@ import (
 // collapse several ranges use CollapseAll or re-flatten between calls.
 //
 // It returns false, and leaves children as they are, when a barrier lies
-// inside the range: text cannot be merged across a tab, field, hyperlink
-// edge or similar.
+// in the range, at its edges included: text cannot be merged across a tab,
+// field, hyperlink edge or similar.
 func Collapse(children []wml.InlineElement, pieces []Piece, flat string, start, end int) ([]wml.InlineElement, bool) {
 	out, ok := CollapseAll(children, pieces, flat, []Range{{Start: start, End: end}})
 	return out, ok[0]
@@ -43,26 +43,25 @@ func CollapseAll(children []wml.InlineElement, pieces []Piece, flat string, rang
 		for pi < len(pieces) && pieces[pi].End <= r.Start {
 			pi++
 		}
+		// Every piece from pi on that starts before the range's end overlaps
+		// it. A barrier anywhere in the range refuses it, at its edges too:
+		// a range starting or ending on a barrier has no w:t holding its
+		// first or last byte.
 		first, last := -1, -1
+		ok[k] = true
 		for j := pi; j < len(pieces) && pieces[j].Start < r.End; j++ {
-			if pieces[j].Kind == PieceText && pieces[j].End > r.Start {
+			switch pieces[j].Kind {
+			case PieceBarrier:
+				ok[k] = false
+			case PieceText:
 				if first < 0 {
 					first = j
 				}
 				last = j
 			}
 		}
-		ok[k] = true
-		if first < 0 || first == last {
-			continue // empty, or already in one w:t
-		}
-		for i := first + 1; i < last; i++ {
-			if pieces[i].Kind == PieceBarrier {
-				ok[k] = false
-			}
-		}
-		if ok[k] {
-			spans[k] = span{first, last}
+		if ok[k] && first >= 0 && first != last {
+			spans[k] = span{first, last} // else empty, or already in one w:t
 		}
 	}
 

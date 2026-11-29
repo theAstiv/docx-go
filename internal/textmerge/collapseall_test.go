@@ -97,6 +97,38 @@ func TestCollapseAll_BarrierRange(t *testing.T) {
 	}
 }
 
+// A range that starts or ends on a barrier piece is refused, not a slice
+// bounds panic (review L17), and the children are left as they are.
+func TestCollapse_RangeEdgeOnBarrier(t *testing.T) {
+	const inner = `<w:r><w:t>ab</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>cd</w:t></w:r>` +
+		`<w:r><w:t>ef</w:t></w:r><w:r><w:tab/></w:r>`
+	// flat = "ab" BarrierBreak "cd" "ef" BarrierBreak
+	for _, r := range []Range{
+		{2, 7}, // starts on the first tab
+		{3, 8}, // ends on the last tab
+		{2, 8}, // both
+		{2, 3}, // only a barrier
+		{7, 8}, // only the last barrier
+	} {
+		p := parseP(t, inner)
+		before := runTexts(p.Children)
+		flat, pieces := Flatten(p.Children, nil)
+		out, ok := Collapse(p.Children, pieces, flat, r.Start, r.End)
+		if ok {
+			t.Errorf("Collapse(%v) = true, want false", r)
+		}
+		if got := runTexts(out); got != before {
+			t.Errorf("Collapse(%v) changed the runs: %s -> %s", r, before, got)
+		}
+		p = parseP(t, inner)
+		flat, pieces = Flatten(p.Children, nil)
+		_, oks := CollapseAll(p.Children, pieces, flat, []Range{{0, 1}, r})
+		if !oks[0] || oks[1] {
+			t.Errorf("CollapseAll([0,1) %v) = %v, want [true false]", r, oks)
+		}
+	}
+}
+
 // Many split tags in one paragraph collapse in linear time.
 func TestCollapseAll_Scale(t *testing.T) {
 	rng := rand.New(rand.NewSource(2))
