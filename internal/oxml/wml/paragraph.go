@@ -115,6 +115,21 @@ func (p *CT_P) Text() string {
 	return w.sb.String()
 }
 
+// InstrTexts returns the w:t descendants of the paragraph that Text hides
+// because they lie in an open field's instruction: the result of a field
+// nested in another field's instruction ({ IF { MERGEFIELD x } … }), or
+// text typed there. It follows fields as Text does, so text a search may
+// see is exactly the text Text shows. It returns nil when there is none.
+func (p *CT_P) InstrTexts() map[*CT_Text]bool {
+	var w textWriter
+	w.hidden = map[*CT_Text]bool{}
+	textFromInlines(p.Children, &w)
+	if len(w.hidden) == 0 {
+		return nil
+	}
+	return w.hidden
+}
+
 // textFromInlines collects the visible text of inline content into w.
 func textFromInlines(children []InlineElement, w *textWriter) {
 	for _, child := range children {
@@ -142,6 +157,9 @@ func textFromRunContent(children []RunContentElement, w *textWriter) {
 	for _, child := range children {
 		switch c := child.(type) {
 		case *CT_Text:
+			if w.hidden != nil && !w.visible() {
+				w.hidden[c] = true
+			}
 			w.write(c.Content)
 		case *CT_Tab:
 			w.write("\t")
@@ -173,6 +191,9 @@ func textFromRunContent(children []RunContentElement, w *textWriter) {
 type textWriter struct {
 	sb    strings.Builder
 	instr []bool
+	// hidden, when non-nil, collects the typed w:t nodes not shown because
+	// they lie in an instruction (CT_P.InstrTexts).
+	hidden map[*CT_Text]bool
 }
 
 func (w *textWriter) visible() bool {
