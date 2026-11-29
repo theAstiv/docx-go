@@ -238,7 +238,8 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 	// formatters, so the caller's formatters get values they can name and
 	// may return them; it is adapted for each built-in and once at the end.
 	v, found := r.value, r.found
-	for i, c := range t.calls {
+	for i := 0; i < len(t.calls); i++ {
+		c := t.calls[i]
 		if !found {
 			// Only default turns a missing value into a present one; the
 			// other formatters never see it.
@@ -253,6 +254,13 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 		}
 		out, err := callFormatter(fns[i], in, c.args)
 		if err != nil {
+			// A default later in the pipe would replace null or "" anyway:
+			// a formatter that fails on one ({{x | number 2 | default "—"}})
+			// hands over to that default, and the pipe goes on from there.
+			if k := nextDefault(t.calls, i+1); k >= 0 && isEmptyValue(en.adapt(v)) {
+				v, i = t.calls[k].args[0], k
+				continue
+			}
 			en.formatFailed(loc, t, c.name+": "+err.Error())
 			return nil, false
 		}
@@ -263,6 +271,26 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 		return nil, false
 	}
 	return en.adapt(v), true
+}
+
+// nextDefault returns the index of the first default formatter at or after
+// from, or -1.
+func nextDefault(calls []call, from int) int {
+	for k := from; k < len(calls); k++ {
+		if calls[k].name == defaultName {
+			return k
+		}
+	}
+	return -1
+}
+
+// isEmptyValue reports whether default would replace v: null or "".
+func isEmptyValue(v any) bool {
+	if v == nil {
+		return true
+	}
+	s, ok := v.(string)
+	return ok && s == ""
 }
 
 // formatFailed reports a formatter that rejected its value: an error in

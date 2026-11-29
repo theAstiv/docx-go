@@ -229,11 +229,16 @@ func roundDecimal(v any, decimals int) (neg bool, digits string, err error) {
 	return neg, q.String(), nil
 }
 
+// errNoValue is what number, currency and date return for null or "". A
+// default anywhere later in the pipe absorbs it (engine.resolve).
+var errNoValue = errors.New(`no value; add a default to the pipe, e.g. | default "—"`)
+
 // decimalString returns v's decimal text.
 func decimalString(v any) (string, error) {
+	if isEmptyValue(v) {
+		return "", errNoValue
+	}
 	switch x := v.(type) {
-	case nil:
-		return "", errors.New("no value (pipe through default first)")
 	case json.Number:
 		// Same checks as a string: json.Number is not validated on decode
 		// unless the decoder saw it, and 1e100000 would expand to 100k digits.
@@ -285,6 +290,9 @@ var dateLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02"
 
 func formatDate(v any, args []any) (any, error) {
 	layout := args[0].(string)
+	if isEmptyValue(v) {
+		return nil, errNoValue
+	}
 	switch x := v.(type) {
 	case time.Time:
 		return x.Format(layout), nil

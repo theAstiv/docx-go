@@ -63,7 +63,12 @@
 // Arguments are quoted strings or numbers; Word's curly quotes count as
 // quotes. number and currency round half away from zero on the decimal
 // value, so 2.675 gives 2.68. Only default accepts a missing key; any other
-// formatter leaves it missing. Options.Funcs adds formatters, or replaces a
+// formatter leaves it missing. A default can go anywhere after the
+// formatters it covers: when one of them fails on null or "", the pipe
+// continues from the default's argument, so {{total | number 2 | default "—"}}
+// writes "—" for a missing, null or empty total. A value a formatter rejects
+// for any other reason ("abc" to number) is still an error. Formatters after
+// the default run on its argument. Options.Funcs adds formatters, or replaces a
 // built-in other than default. An unknown formatter or a wrong argument to a
 // built-in fails in both modes; a value a formatter rejects is ErrFormat.
 //

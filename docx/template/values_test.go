@@ -1,6 +1,7 @@
 package template_test
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"slices"
@@ -142,6 +143,71 @@ func TestFormatters_PublicValueTypes(t *testing.T) {
 	}
 	if r := runsByText(ps[5])["ACME"]; r == nil || !isOn(r.Font().Bold()) {
 		t.Errorf("upper | emph: no bold run in %v", runsByText(ps[5]))
+	}
+}
+
+// A default later in the pipe absorbs a formatter's failure on null or ""
+// (review L4): it supplies its argument, and the formatters after it run on
+// that.
+func TestFormatters_DefaultAbsorbsEmpty(t *testing.T) {
+	strict := func(v any, _ []any) (any, error) {
+		if v == nil {
+			return nil, errors.New("nil")
+		}
+		return v, nil
+	}
+	tags := []string{
+		`[{{x | number 2 | default "—"}}]`,
+		`[{{x | currency "€" | upper | default "n/a"}}]`,
+		`[{{x | date "2006" | default "?"}}]`,
+		`[{{x | number 2 | default "none" | upper}}]`,
+		`[{{x | number 2 | default 0 | number 1}}]`,
+		`[{{x | strict | default "s"}}]`,
+	}
+	want := "[—]\n[n/a]\n[?]\n[NONE]\n[0.0]\n[s]"
+	for _, x := range []any{nil, ""} {
+		doc := docx.New()
+		paras(doc, tags...)
+		_, err := template.Execute(doc, map[string]any{"x": x}, template.Options{
+			Funcs: map[string]template.Formatter{"strict": strict},
+		})
+		if err != nil {
+			t.Fatalf("x=%#v: %v", x, err)
+		}
+		if got := bodyText(t, doc); got != want {
+			t.Errorf("x=%#v: got %q, want %q", x, got, want)
+		}
+	}
+}
+
+// default absorbs only a failure on null or "": a bad value is still an
+// error, and without a later default null still fails.
+func TestFormatters_DefaultDoesNotHideBadValues(t *testing.T) {
+	cases := []struct {
+		tag  string
+		x    any
+		hint bool // the message points at default
+	}{
+		{`{{x | number 2 | default "—"}}`, "abc", false},
+		{`{{x | date "2006" | default "—"}}`, "yesterday", false},
+		{`{{x | number 2}}`, nil, true},
+		{`{{x | number 2}}`, "", true},
+		{`{{x | date "2006"}}`, nil, true},
+		{`{{x | default "" | number 2}}`, nil, true},
+	}
+	for _, c := range cases {
+		doc := docx.New()
+		paras(doc, c.tag)
+		_, err := template.Execute(doc, map[string]any{"x": c.x}, template.Options{})
+		var te *template.Error
+		if !errors.Is(err, template.ErrFormat) || !errors.As(err, &te) || len(te.Issues) != 1 {
+			t.Errorf("%s with %#v: err = %v, want one ErrFormat", c.tag, c.x, err)
+			continue
+		}
+		msg := te.Issues[0].Err.Error()
+		if got := strings.Contains(msg, "default"); got != c.hint {
+			t.Errorf("%s with %#v: message %q mentions default = %v, want %v", c.tag, c.x, msg, got, c.hint)
+		}
 	}
 }
 
