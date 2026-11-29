@@ -144,6 +144,45 @@ func TestNesting_AtLimit(t *testing.T) {
 	})
 }
 
+// stackedRows returns a two-row table holding n nested {{#if a}} row ranges
+// that all open in the first row and close at the end of the second, with
+// an {{else}} for the innermost one starting the second row.
+func stackedRows(n int) string {
+	cell := func(s string) string { return `<w:tc><w:p><w:r><w:t>` + s + `</w:t></w:r></w:p></w:tc>` }
+	return `<w:tbl>` +
+		`<w:tr>` + cell(strings.Repeat("{{#if a}}", n)+"x") + cell("p") + `</w:tr>` +
+		`<w:tr>` + cell("{{else}}y") + cell("q"+strings.Repeat("{{/if}}", n)) + `</w:tr>` +
+		`</w:tbl><w:p/>`
+}
+
+// Row ranges stacked in one row are revealed one level at a time; the
+// else's owner is found from the whole stack once per row and level, so
+// deep stacks stay fast, and too deep a stack still fails with
+// ErrOutputLimit (v0.5.0 review M7).
+func TestNesting_StackedRowsWithElse(t *testing.T) {
+	t.Run("at limit", func(t *testing.T) {
+		start := time.Now()
+		for _, a := range []bool{true, false} {
+			if _, _, err := executeBody(t, stackedRows(maxNesting), map[string]any{"a": a}); err != nil {
+				t.Fatalf("a=%v: %v", a, err)
+			}
+		}
+		if d := time.Since(start); d > nestTimeLimit {
+			t.Errorf("took %v", d)
+		}
+	})
+	t.Run("too deep", func(t *testing.T) {
+		start := time.Now()
+		_, _, err := executeBody(t, stackedRows(3000), nestData)
+		if !errors.Is(err, ErrOutputLimit) {
+			t.Fatalf("err = %v, want ErrOutputLimit", err)
+		}
+		if d := time.Since(start); d > nestTimeLimit {
+			t.Errorf("took %v", d)
+		}
+	})
+}
+
 // A field that starts in one branch and ends outside it is refused at the
 // level where it crosses, however deep (the branch check is computed once
 // per list from per-block summaries).
