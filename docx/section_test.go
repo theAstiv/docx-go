@@ -2,6 +2,7 @@ package docx_test
 
 import (
 	"bytes"
+	"regexp"
 	"testing"
 
 	"github.com/theAstiv/docx-go/docx"
@@ -16,6 +17,57 @@ func TestDocument_LastSection_Default(t *testing.T) {
 	// New documents have a default sectPr with US Letter page size.
 	if sec.PageWidth() == nil {
 		t.Error("PageWidth() should not be nil on a default section")
+	}
+}
+
+// A section break belongs to a body paragraph. Word ignores one in a table
+// cell, header or footer, and a header reference written into a header
+// names a document relationship the header part does not have. There the
+// returned Section is detached: nothing is written and SetHeader/SetFooter
+// return nil (review L13).
+func TestAddSectionBreak_OutsideBodyIsDetached(t *testing.T) {
+	d := docx.New()
+	hdr := d.LastSection().SetHeader(docx.HeaderDefault)
+	cell := cells(rows(d.Body().AddTable(1, 1, docx.TableOptions{}))[0])[0]
+
+	for name, p := range map[string]*docx.Paragraph{
+		"header": hdr.AddParagraph(),
+		"cell":   cell.AddParagraph(),
+	} {
+		sec := p.AddSectionBreak()
+		if sec == nil {
+			t.Fatalf("%s: AddSectionBreak returned nil", name)
+		}
+		sec.SetPageSize(11906, 16838) // goes nowhere
+		if h := sec.SetHeader(docx.HeaderFirst); h != nil {
+			t.Errorf("%s: SetHeader on a detached section returned a header", name)
+		}
+		if f := sec.SetFooter(docx.FooterDefault); f != nil {
+			t.Errorf("%s: SetFooter on a detached section returned a footer", name)
+		}
+		if p.SectionBreak() != nil {
+			t.Errorf("%s: paragraph carries a section break", name)
+		}
+	}
+
+	sectPr := regexp.MustCompile(`<(\w+:)?sectPr\b`)
+	if n := len(sectPr.FindAll(partXML(t, d, "word/document.xml"), -1)); n != 1 {
+		t.Errorf("document.xml holds %d sectPr, want only the body's", n)
+	}
+	if hx := partXML(t, d, "word/header1.xml"); sectPr.Match(hx) || bytes.Contains(hx, []byte("headerReference")) {
+		t.Errorf("header part holds a section break: %s", hx)
+	}
+	entries := zipEntries(t, d)
+	for name := range entries {
+		if name == "word/header2.xml" || name == "word/footer1.xml" {
+			t.Errorf("detached section created %s", name)
+		}
+	}
+
+	// A body paragraph still gets a working section break.
+	bp := d.Body().AddParagraph()
+	if sec := bp.AddSectionBreak(); sec.SetHeader(docx.HeaderDefault) == nil || bp.SectionBreak() == nil {
+		t.Error("body paragraph: section break or its header missing")
 	}
 }
 

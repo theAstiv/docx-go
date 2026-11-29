@@ -308,3 +308,71 @@ func TestCT_Tr_TblPrExStaysBeforeTrPr(t *testing.T) {
 		t.Errorf("tblPrEx must precede trPr (xs:sequence): %s", out)
 	}
 }
+
+// RemoveRevision drops tracked-change markup from row, cell and paragraph
+// properties and keeps everything else; the result still round-trips.
+func TestRemoveRevision_PropertyElements(t *testing.T) {
+	const rev = ` w:id="9" w:author="A"`
+	cases := []struct {
+		name xml.Name
+		src  string
+		gone []string
+		kept []string
+		el   interface{ RemoveRevision() }
+	}{
+		{
+			name: trPrName,
+			src:  `<w:trPr xmlns:w="` + ns.W + `"><w:trHeight w:val="500"/><w:ins` + rev + `/><w:del` + rev + `/><w:trPrChange` + rev + `><w:trPr/></w:trPrChange></w:trPr>`,
+			gone: []string{"ins", "del", "trPrChange"},
+			kept: []string{"trHeight"},
+			el:   new(wml.CT_TrPr),
+		},
+		{
+			name: tcPrName,
+			src: `<w:tcPr xmlns:w="` + ns.W + `"><w:shd w:fill="FF0000"/><w:cellIns` + rev + `/><w:cellDel` + rev + `/>` +
+				`<w:cellMerge` + rev + ` w:vMerge="cont"/><w:tcPrChange` + rev + `><w:tcPr/></w:tcPrChange></w:tcPr>`,
+			gone: []string{"cellIns", "cellDel", "cellMerge", "tcPrChange"},
+			kept: []string{"shd"},
+			el:   new(wml.CT_TcPr),
+		},
+		{
+			name: ns.Qn("w:pPr"),
+			src: `<w:pPr xmlns:w="` + ns.W + `"><w:jc w:val="center"/><w:rPr><w:b/><w:ins` + rev + `/><w:del` + rev + `/>` +
+				`<w:moveFrom` + rev + `/><w:moveTo` + rev + `/><w:rPrChange` + rev + `><w:rPr/></w:rPrChange></w:rPr>` +
+				`<w:pPrChange` + rev + `><w:pPr/></w:pPrChange></w:pPr>`,
+			gone: []string{"ins", "del", "moveFrom", "moveTo", "rPrChange", "pPrChange"},
+			kept: []string{"jc", "rPr", "b"},
+			el:   new(wml.CT_PPr),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name.Local, func(t *testing.T) {
+			el := tc.el
+			if err := xml.Unmarshal([]byte(tc.src), el); err != nil {
+				t.Fatal(err)
+			}
+			el.RemoveRevision()
+			out, err := xml.Marshal(el)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := string(out)
+			for _, g := range tc.gone {
+				if strings.Contains(s, "<"+g+" ") || strings.Contains(s, "<"+g+">") || strings.Contains(s, ":"+g+" ") || strings.Contains(s, ":"+g+">") {
+					t.Errorf("%s left in %s", g, s)
+				}
+			}
+			for _, k := range tc.kept {
+				if !strings.Contains(s, k) {
+					t.Errorf("%s lost from %s", k, s)
+				}
+			}
+		})
+	}
+	var p wml.CT_PPr
+	if err := xml.Unmarshal([]byte(cases[2].src), &p); err != nil {
+		t.Fatal(err)
+	}
+	p.RemoveRevision()
+	roundtrip.Verify[*wml.CT_PPr](t, &p, ns.Qn("w:pPr"))
+}

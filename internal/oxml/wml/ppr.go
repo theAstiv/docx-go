@@ -85,6 +85,18 @@ func (p *CT_PPr) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 	}
 }
 
+// RemoveRevision removes the tracked changes: w:pPrChange and, in the
+// paragraph mark's w:rPr, w:ins, w:del, w:moveFrom, w:moveTo and
+// w:rPrChange. Their w:id must be unique in the document, so a copy of these
+// properties put on a new paragraph must not repeat them, nor mark the new
+// paragraph mark as a tracked insertion. The embedded SectPr is left alone.
+func (p *CT_PPr) RemoveRevision() {
+	rawRemoveAll(&p.raw, ns.Qn("w:pPrChange"))
+	if mark := rawFindChild(p.raw, ns.Qn("w:rPr")); mark != nil {
+		rawRemoveKids(mark, ns.Qn("w:ins"), ns.Qn("w:del"), ns.Qn("w:moveFrom"), ns.Qn("w:moveTo"), ns.Qn("w:rPrChange"))
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Style
 // ---------------------------------------------------------------------------

@@ -3,6 +3,7 @@ package wml
 import (
 	"encoding/xml"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -202,6 +203,22 @@ func rawRemoveChild(children *[]*raw.RawElement, qname xml.Name) {
 			return
 		}
 	}
+}
+
+// rawRemoveAll removes every child element whose QName is one of names.
+func rawRemoveAll(children *[]*raw.RawElement, names ...xml.Name) {
+	*children = slices.DeleteFunc(*children, func(c *raw.RawElement) bool {
+		return slices.Contains(names, c.QName)
+	})
+}
+
+// rawRemoveKids removes every child element of re whose QName is one of
+// names. Other tokens (text, comments) are kept.
+func rawRemoveKids(re *raw.RawElement, names ...xml.Name) {
+	re.Children = slices.DeleteFunc(re.Children, func(tok xml.Token) bool {
+		c, ok := tok.(*raw.RawElement)
+		return ok && slices.Contains(names, c.QName)
+	})
 }
 
 // rawInsertOrdered inserts el into children at the position dictated by seqPos.
