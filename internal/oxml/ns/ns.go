@@ -15,6 +15,7 @@ const (
 	W16CID = "http://schemas.microsoft.com/office/word/2016/wordml/cid"
 	W16SE  = "http://schemas.microsoft.com/office/word/2015/wordml/symex"
 	W16    = "http://schemas.microsoft.com/office/word/2018/wordml"
+	W16CEX = "http://schemas.microsoft.com/office/word/2018/wordml/cex"
 
 	R    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 	M    = "http://schemas.openxmlformats.org/officeDocument/2006/math"
@@ -49,6 +50,7 @@ var prefixTable = map[string]string{
 	W16CID: "w16cid",
 	W16SE:  "w16se",
 	W16:    "w16",
+	W16CEX: "w16cex",
 	R:      "r",
 	M:      "m",
 	MC:     "mc",
