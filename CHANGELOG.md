@@ -15,6 +15,7 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 - `Remove` deletes a footnote, endnote or comment whose last reference it removes, with a removed comment's range anchors, as the structural-editing rules promised. Only the removed note's bytes change in its part. Move ranges (`w:moveFromRangeStart`/`w:moveToRangeStart`) and permission ranges (`w:permStart`) now lose their other end like bookmarks, and anchors inside text boxes are found and cleaned up too.
 - A proxy made from a removed table, row, cell, paragraph or hyperlink (a row from `Rows` or `InsertRow`, a cell paragraph, a run, a hyperlink run) no longer acts on the detached content. `Remove` returned `nil` instead of `ErrNotInDocument`, and inserts edited the removed content without error. This applied to proxies made after the removal; proxies made before it were already handled.
 - Templating: the warning for a removed bookmark that something still points at now also sees `HYPERLINK \l "name"` fields, a switch before the name (`REF \h name`), quoted names, and fields that are only a bookmark name (`{ _Ref123 \h }`, which Word reads as a `REF`). Names are compared ignoring case, as Word compares them.
+- A style's `w:default` and `w:customStyle` are read in every `ST_OnOff` form (`on`, `On`, `True`, …). A style marked `w:default="on"` lost its default flag on save, and `EnsureBuiltin` did not see it as the default style, so it could add a second one. An unchanged value is written back as it was read, including an explicit `"0"`.
 
 ### Changed
 

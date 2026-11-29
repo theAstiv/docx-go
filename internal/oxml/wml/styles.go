@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/theAstiv/docx-go/internal/oxml/common"
 	"github.com/theAstiv/docx-go/internal/oxml/ns"
 	"github.com/theAstiv/docx-go/internal/oxml/raw"
 	"github.com/theAstiv/docx-go/internal/oxml/registry"
@@ -123,10 +124,15 @@ type CT_Style struct {
 	StyleID string
 	// Type is the w:type attribute value ("paragraph", "character", "table", "numbering").
 	Type string
-	// Default indicates this is the document default for its type.
+	// Default indicates this is the document default for its type
+	// (w:default, ST_OnOff).
 	Default bool
-	// CustomStyle is the w:customStyle attribute.
+	// CustomStyle is the w:customStyle attribute (ST_OnOff).
 	CustomStyle bool
+	// defaultSrc and customSrc are the w:default and w:customStyle values as
+	// read, written back while they still mean Default and CustomStyle, so
+	// "on" or an explicit "0" round-trips unchanged.
+	defaultSrc, customSrc string
 	// Name is the human-readable w:name/@w:val.
 	Name string
 	// PPr holds paragraph properties for paragraph-type styles.
@@ -150,11 +156,11 @@ func (s *CT_Style) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if s.StyleID != "" {
 		start.Attr = append(start.Attr, xml.Attr{Name: ns.Qn("w:styleId"), Value: s.StyleID})
 	}
-	if s.Default {
-		start.Attr = append(start.Attr, xml.Attr{Name: ns.Qn("w:default"), Value: "1"})
+	if v := onOffAttr(s.Default, s.defaultSrc); v != "" {
+		start.Attr = append(start.Attr, xml.Attr{Name: ns.Qn("w:default"), Value: v})
 	}
-	if s.CustomStyle {
-		start.Attr = append(start.Attr, xml.Attr{Name: ns.Qn("w:customStyle"), Value: "1"})
+	if v := onOffAttr(s.CustomStyle, s.customSrc); v != "" {
+		start.Attr = append(start.Attr, xml.Attr{Name: ns.Qn("w:customStyle"), Value: v})
 	}
 	if err := e.EncodeToken(start); err != nil {
 		return fmt.Errorf("wml: CT_Style start: %w", err)
@@ -194,27 +200,48 @@ func (s *CT_Style) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return e.EncodeToken(xml.EndElement{Name: start.Name})
 }
 
+// onOffAttr returns the value to write for an ST_OnOff attribute whose
+// value is v and whose source spelling was src: src while it still means v
+// (an unrecognised src is kept while v is false, since it was read as
+// false), else "1" for on and "" (omit) for off.
+func onOffAttr(v bool, src string) string {
+	if on, ok := common.ParseOnOff(src); on == v && (ok || (src != "" && !v)) {
+		return src
+	}
+	if v {
+		return "1"
+	}
+	return ""
+}
+
 // UnmarshalXML reads a w:style element.
 func (s *CT_Style) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	s.StyleID = ""
 	s.Type = ""
 	s.Default = false
 	s.CustomStyle = false
+	s.defaultSrc = ""
+	s.customSrc = ""
 	s.Name = ""
 	s.PPr = nil
 	s.RPr = nil
 	s.rawRestPre = nil
 	s.rawRestPost = nil
 	for _, a := range start.Attr {
-		switch {
-		case a.Name.Local == "styleId":
+		if isNSDecl(a) {
+			continue
+		}
+		switch a.Name.Local {
+		case "styleId":
 			s.StyleID = a.Value
-		case a.Name.Local == "type":
+		case "type":
 			s.Type = a.Value
-		case a.Name.Local == "default" && (a.Value == "1" || a.Value == "true"):
-			s.Default = true
-		case a.Name.Local == "customStyle" && (a.Value == "1" || a.Value == "true"):
-			s.CustomStyle = true
+		case "default":
+			s.defaultSrc = a.Value
+			s.Default, _ = common.ParseOnOff(a.Value)
+		case "customStyle":
+			s.customSrc = a.Value
+			s.CustomStyle, _ = common.ParseOnOff(a.Value)
 		}
 	}
 	// pprSeen tracks whether we have already consumed a w:pPr or w:rPr child.
