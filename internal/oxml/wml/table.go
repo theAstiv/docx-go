@@ -387,6 +387,14 @@ func (p *CT_TrPr) IsHeader() *bool { return rawGetOnOff(p.raw, ns.Qn("w:tblHeade
 // SetHeader marks or unmarks the row as a repeating table header.
 func (p *CT_TrPr) SetHeader(b *bool) { rawSetOnOff(&p.raw, ns.Qn("w:tblHeader"), b) }
 
+// RemoveRevision removes the tracked changes (w:ins, w:del, w:trPrChange),
+// whose w:id must be unique in the document: a copy of these properties put
+// on a new row must neither repeat the ids nor mark the row as a tracked
+// insertion or deletion.
+func (p *CT_TrPr) RemoveRevision() {
+	rawRemoveAll(&p.raw, ns.Qn("w:ins"), ns.Qn("w:del"), ns.Qn("w:trPrChange"))
+}
+
 // MarshalXML emits <w:trPr>.
 func (p *CT_TrPr) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	start.Name = ns.Qn("w:trPr")
@@ -556,6 +564,13 @@ func (p *CT_TcPr) Width() int64 {
 		return w.W
 	}
 	return 0
+}
+
+// RemoveRevision removes the tracked changes (w:cellIns, w:cellDel,
+// w:cellMerge, w:tcPrChange), whose w:id must be unique in the document,
+// as CT_TrPr.RemoveRevision does for rows.
+func (p *CT_TcPr) RemoveRevision() {
+	rawRemoveAll(&p.raw, ns.Qn("w:cellIns"), ns.Qn("w:cellDel"), ns.Qn("w:cellMerge"), ns.Qn("w:tcPrChange"))
 }
 
 // MarshalXML emits <w:tcPr>.

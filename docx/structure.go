@@ -337,7 +337,9 @@ func (p *Paragraph) InsertTableAfter(rows, cols int, opts TableOptions) *Table {
 // last row when appending): the same cells with their spans, widths,
 // borders and shading, and the first paragraph's formatting, each cell
 // holding one empty paragraph. Row properties such as height are copied
-// too; opts.Header sets or clears the repeating-header mark. A cell joins a
+// too; opts.Header sets or clears the repeating-header mark. Tracked changes
+// in the copied properties (a tracked row or cell insertion, a formatting
+// change) are not copied: the new row is not a revision. A cell joins a
 // vertical merge when the cell below it continues one, so inserting inside
 // a merged block extends it.
 func (t *Table) InsertRow(i int, opts RowOptions) *Row {
@@ -364,6 +366,7 @@ func newRowLike(ref, below *wml.CT_Tr, tbl *wml.CT_Tbl, opts RowOptions) *wml.CT
 	tr := new(wml.CT_Tr)
 	if ref != nil && ref.TrPr != nil {
 		if c, err := wml.Clone(ref.TrPr); err == nil {
+			c.RemoveRevision()
 			tr.TrPr = c
 		}
 	}
@@ -412,6 +415,7 @@ func newCellLike(ref, below *wml.CT_Tc) *wml.CT_Tc {
 	if ref.TcPr != nil {
 		if c, err := wml.Clone(ref.TcPr); err == nil {
 			c.ClearVMerge()
+			c.RemoveRevision()
 			tc.TcPr = c
 		}
 	}
@@ -427,6 +431,7 @@ func newCellLike(ref, below *wml.CT_Tc) *wml.CT_Tc {
 			if first.PPr != nil {
 				if c, err := wml.Clone(first.PPr); err == nil {
 					c.SectPr = nil
+					c.RemoveRevision()
 					p.PPr = c
 				}
 			}
