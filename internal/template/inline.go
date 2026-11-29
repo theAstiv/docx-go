@@ -224,6 +224,9 @@ func (en *engine) planInline(ranges []*inlinePair, tags []tag, children []wml.In
 			ok = false
 			continue
 		}
+		if en.outsideLoop(open, sc, loc) {
+			ok = false // the condition is false; Execute fails
+		}
 		cond := !en.check && en.condition(open, sc)
 		// thenEnd is where the then branch stops; elseStart where the else
 		// branch starts (both the close tag's start without an else).

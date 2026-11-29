@@ -3,6 +3,7 @@ package template
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -527,6 +528,9 @@ func (en *engine) expandBlockRange(blocks []wml.BlockElement, pl *blockPlan, bas
 		}
 		return en.expandPlanned(blocks[sp.els-base+1:j], pl, sp.els+1, sc, out)
 	}
+	if en.outsideLoop(open, sc, loc) && !en.check {
+		return out // Execute fails; the check visits the branches
+	}
 	if en.check {
 		markers := []*wml.CT_P{blockParagraph(blocks[i]), blockParagraph(blocks[j])}
 		if sp.hasElse() {
@@ -711,6 +715,9 @@ func (en *engine) expandRowRange(rows []wml.TableRowElement, rlocs []Location, k
 			return out
 		}
 		return en.expandRows(rows[sp.els:j+1], rlocs[sp.els:j+1], sc, out)
+	}
+	if en.outsideLoop(open, sc, rlocs[k]) && !en.check {
+		return out // Execute fails; the check visits the branches
 	}
 	if en.check {
 		var elseRows []wml.TableRowElement
@@ -1004,9 +1011,12 @@ func blankParagraph(p *wml.CT_P) bool {
 }
 
 // condition evaluates an {{#if}} or {{#unless}}. A missing key is false, not
-// an error: an absent optional section is normal data.
+// an error: an absent optional section is normal data. The value goes
+// through Options.Adapt first, as for a value tag, so a nil *Image or *Rich
+// is falsy.
 func (en *engine) condition(open tag, sc *scope) bool {
-	v := truthy(sc.lookup(open.path))
+	r := sc.lookup(open.path)
+	v := r.found && truthy(en.adapt(r.value))
 	if open.block == "unless" {
 		return !v
 	}
@@ -1027,7 +1037,7 @@ func (en *engine) list(open tag, sc *scope, loc Location, missingOK bool) ([]any
 		en.missing(loc, open, r.detail)
 		return nil, false
 	}
-	l, ok := items(r.value)
+	l, ok := items(en.adapt(r.value))
 	if !ok {
 		en.fail(loc, open, ErrUnsupportedValue, open.path+" is not a list")
 		return nil, false
@@ -1116,13 +1126,12 @@ func (s *scope) push(item any, path string) *scope {
 	return &scope{root: s.root, item: item, itemPath: path, inLoop: true}
 }
 
-// truthy decides {{#if}} and {{#unless}}: missing, nil, false, "", zero and
-// empty lists or maps are false; everything else is true.
-func truthy(r lookupResult) bool {
-	if !r.found {
-		return false
-	}
-	switch x := r.value.(type) {
+// truthy decides {{#if}} and {{#unless}} for a found, adapted value: nil (a
+// nil pointer, map or slice too), false, "", zero, rich text without text
+// and empty lists or maps are false; everything else is true. A list is
+// truthy exactly when {{#each}} would repeat something (items).
+func truthy(v any) bool {
+	switch x := v.(type) {
 	case nil:
 		return false
 	case bool:
@@ -1132,18 +1141,28 @@ func truthy(r lookupResult) bool {
 	case json.Number:
 		f, err := x.Float64()
 		return err != nil || f != 0
+	case RichValue:
+		return x.plain() != ""
+	case *RichValue:
+		return x != nil && x.plain() != ""
 	case []any:
-		return len(x) > 0
-	case []map[string]any:
-		return len(x) > 0
-	case []string:
 		return len(x) > 0
 	case map[string]any:
 		return len(x) > 0
 	case map[string]string:
 		return len(x) > 0
 	}
-	return !isZeroNumber(r.value)
+	if isZeroNumber(v) {
+		return false
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return rv.Len() > 0
+	case reflect.Pointer, reflect.Interface, reflect.Func, reflect.Chan:
+		return !rv.IsNil()
+	}
+	return true
 }
 
 // isZeroNumber reports whether v is a Go number equal to zero.
@@ -1178,7 +1197,9 @@ func isZeroNumber(v any) bool {
 }
 
 // items returns the list an {{#each}} iterates. ok is false when the value
-// is not a list.
+// is not a list. Besides the lists encoding/json produces, any Go slice or
+// array is a list ([]int, []template.Image, …), so a value truthy calls a
+// non-empty list is one {{#each}} can repeat.
 func items(v any) ([]any, bool) {
 	switch x := v.(type) {
 	case nil:
@@ -1195,6 +1216,15 @@ func items(v any) ([]any, bool) {
 		out := make([]any, len(x))
 		for i, s := range x {
 			out[i] = s
+		}
+		return out, true
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array:
+		out := make([]any, rv.Len())
+		for i := range out {
+			out[i] = rv.Index(i).Interface()
 		}
 		return out, true
 	}

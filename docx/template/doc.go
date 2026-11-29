@@ -9,7 +9,9 @@
 //	{{#if flag}} … {{else}} … {{/if}}   the else branch replaces the block when it is dropped
 //
 // Inside {{#each}}, {{.field}} refers to a field of the current item and
-// {{.}} to the item itself. Data is JSON-shaped (map[string]any).
+// {{.}} to the item itself. Outside every loop such a tag is a template
+// error (ErrUnsupportedLocation, in both modes, even in a branch the data
+// drops). Data is JSON-shaped (map[string]any).
 //
 // {{else}} works in all three blocks. In {{#each}} it renders once, with the
 // outer data, when the list is empty, null or (only when an else is present)
@@ -71,7 +73,12 @@
 // lowercase z for the Z.
 // number and currency round half away from zero on the decimal
 // value, so 2.675 gives 2.68. Only default accepts a missing key; any other
-// formatter leaves it missing. Options.Funcs adds formatters, or replaces a
+// formatter leaves it missing. A default can go anywhere after the
+// formatters it covers: when one of them fails on null or "", the pipe
+// continues from the default's argument, so {{total | number 2 | default "—"}}
+// writes "—" for a missing, null or empty total. A value a formatter rejects
+// for any other reason ("abc" to number) is still an error. Formatters after
+// the default run on its argument. Options.Funcs adds formatters, or replaces a
 // built-in other than default. An unknown formatter or a wrong argument to a
 // built-in fails in both modes; a value a formatter rejects is ErrFormat.
 //

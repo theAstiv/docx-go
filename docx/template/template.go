@@ -36,7 +36,9 @@ var (
 	// ErrSectionBreakInBlock: a block range contains a section break.
 	ErrSectionBreakInBlock = itemplate.ErrSectionBreakInBlock
 	// ErrUnsupportedLocation: a tag where it cannot be filled, such as a
-	// block tag inside a content control.
+	// block tag inside a content control, or a "." path ({{.name}},
+	// {{#if .x}}) outside every {{#each}}. It fails in both modes, even in a
+	// branch the data drops.
 	ErrUnsupportedLocation = itemplate.ErrUnsupportedLocation
 	// ErrUnknownFormatter: a tag pipes its value through a formatter that is
 	// neither built in nor in Options.Funcs. It fails in both modes.
@@ -131,8 +133,10 @@ func imageValue(i Image) itemplate.ImageValue {
 
 // Formatter transforms a value in a tag's pipe. {{total | money "EUR"}}
 // calls the formatter registered as "money" with total's value and the
-// arguments ["EUR"]. Arguments are strings or float64s. The result is
-// written as text (as a value would be), or passed to the next formatter.
+// arguments ["EUR"]. Arguments are strings or float64s. v is the value as the
+// data holds it (an Image, *Rich or any other type, unchanged), or what the
+// previous formatter returned. The result is written as a value would be (a
+// Rich or *Rich becomes formatted runs), or passed to the next formatter.
 // A returned error is reported as ErrFormat.
 type Formatter func(v any, args []any) (any, error)
 
@@ -278,7 +282,13 @@ type Placeholder struct {
 //
 // Data is JSON-shaped: map[string]any whose values are strings, numbers,
 // booleans, nil, nested map[string]any, or lists ([]any, []map[string]any,
-// []string), which is what encoding/json produces.
+// []string), which is what encoding/json produces. Any other Go slice
+// ([]int, []Image, …) is a list too. Image and Rich values can sit
+// anywhere in it.
+//
+// {{#if}} and {{#unless}} see a value as a value tag does: nil (also a nil
+// *Image or *Rich, map or slice), false, "", zero, a Rich with no text and an
+// empty list or map are false.
 //
 // On success it returns any warnings. On failure it returns an *Error listing
 // every problem, and doc is unchanged.

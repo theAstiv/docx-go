@@ -131,6 +131,22 @@ func TestRaw_Unsupported(t *testing.T) {
 	}
 }
 
+// A "." path in a content control outside every loop is a template error in
+// both modes, also in a branch the data drops (review L9).
+func TestRaw_DotPathOutsideLoop(t *testing.T) {
+	src := `<w:p><w:r><w:t>{{#if x}}</w:t></w:r></w:p>` +
+		`<w:sdt><w:sdtContent><w:p><w:r><w:t>{{.name}}</w:t></w:r></w:p></w:sdtContent></w:sdt>` +
+		`<w:p><w:r><w:t>{{/if}}</w:t></w:r></w:p>`
+	for _, mode := range []Mode{Strict, Lenient} {
+		_, stories := story(t, src)
+		_, err := Execute(stories, nil, Options{Mode: mode})
+		var te *Error
+		if !errors.As(err, &te) || len(te.Issues) != 1 || !errors.Is(te.Issues[0].Err, ErrUnsupportedLocation) {
+			t.Errorf("mode %d: err = %v, want one ErrUnsupportedLocation", mode, err)
+		}
+	}
+}
+
 // A table of contents repeats headings, tags included; its text is not
 // template text, in the body or inside a content control.
 func TestTOCResultIsSkipped(t *testing.T) {

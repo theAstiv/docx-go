@@ -208,9 +208,13 @@ func (en *engine) text(v any, t tag, loc Location) string {
 func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 	// Formatter names and built-in arguments are template errors: checked
 	// on every tag, rendered or not (the structure check visits them all).
+	bad := en.outsideLoop(t, sc, loc)
 	fns := make([]Formatter, len(t.calls))
-	bad := false
+	// custom marks the caller's formatters (Options.Funcs), which see values
+	// in the caller's own types; built-ins see adapted ones.
+	custom := make([]bool, len(t.calls))
 	for i, c := range t.calls {
+		custom[i] = en.fmts.funcs[c.name] != nil
 		f, check, ok := en.fmts.lookup(c.name)
 		if !ok {
 			en.fail(loc, t, ErrUnknownFormatter, quote(c.name)+" (built in: currency, date, default, lower, number, upper)")
@@ -230,8 +234,12 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 		return nil, false
 	}
 	r := sc.lookup(t.path)
-	v, found := en.adapt(r.value), r.found
-	for i, c := range t.calls {
+	// v stays in the caller's types (template.Rich, not RichValue) between
+	// formatters, so the caller's formatters get values they can name and
+	// may return them; it is adapted for each built-in and once at the end.
+	v, found := r.value, r.found
+	for i := 0; i < len(t.calls); i++ {
+		c := t.calls[i]
 		if !found {
 			// Only default turns a missing value into a present one; the
 			// other formatters never see it.
@@ -240,8 +248,19 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 			}
 			continue
 		}
-		out, err := callFormatter(fns[i], v, c.args)
+		in := v
+		if !custom[i] {
+			in = en.adapt(v)
+		}
+		out, err := callFormatter(fns[i], in, c.args)
 		if err != nil {
+			// A default later in the pipe would replace null or "" anyway:
+			// a formatter that fails on one ({{x | number 2 | default "—"}})
+			// hands over to that default, and the pipe goes on from there.
+			if k := nextDefault(t.calls, i+1); k >= 0 && isEmptyValue(en.adapt(v)) {
+				v, i = t.calls[k].args[0], k
+				continue
+			}
 			en.formatFailed(loc, t, c.name+": "+err.Error())
 			return nil, false
 		}
@@ -251,7 +270,41 @@ func (en *engine) resolve(t tag, sc *scope, loc Location) (any, bool) {
 		en.missing(loc, t, r.detail)
 		return nil, false
 	}
-	return v, true
+	return en.adapt(v), true
+}
+
+// outsideLoop reports a tag whose path is relative to the current {{#each}}
+// item ({{.name}}, {{.}}, {{#if .x}}) but that sits outside every loop. That
+// is a template error, not a missing key: the structure check visits every
+// tag with its loop scope, so it is reported in both modes whatever the
+// data renders.
+func (en *engine) outsideLoop(t tag, sc *scope, loc Location) bool {
+	if sc.inLoop || !strings.HasPrefix(t.path, ".") {
+		return false
+	}
+	en.fail(loc, t, ErrUnsupportedLocation, t.path+" names a field of the current {{#each}} item, "+
+		"but the tag is outside every loop; start the path at the root data")
+	return true
+}
+
+// nextDefault returns the index of the first default formatter at or after
+// from, or -1.
+func nextDefault(calls []call, from int) int {
+	for k := from; k < len(calls); k++ {
+		if calls[k].name == defaultName {
+			return k
+		}
+	}
+	return -1
+}
+
+// isEmptyValue reports whether default would replace v: null or "".
+func isEmptyValue(v any) bool {
+	if v == nil {
+		return true
+	}
+	s, ok := v.(string)
+	return ok && s == ""
 }
 
 // formatFailed reports a formatter that rejected its value: an error in
