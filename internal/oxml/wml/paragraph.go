@@ -129,7 +129,7 @@ func (p *CT_P) InstrTexts() map[*CT_Text]bool {
 // paragraph. The set is allocated only when something is hidden, so a
 // paragraph without fields costs no more than Text.
 func (p *CT_P) TextAndInstrTexts() (string, map[*CT_Text]bool) {
-	w := textWriter{collect: true}
+	w := textWriter{sb: strings.Builder{}, instr: nil, collect: true, hidden: nil}
 	textFromInlines(p.Children, &w)
 	return w.sb.String(), w.hidden
 }
