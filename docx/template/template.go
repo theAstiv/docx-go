@@ -278,7 +278,13 @@ type Placeholder struct {
 //
 // Data is JSON-shaped: map[string]any whose values are strings, numbers,
 // booleans, nil, nested map[string]any, or lists ([]any, []map[string]any,
-// []string), which is what encoding/json produces.
+// []string), which is what encoding/json produces. Any other Go slice
+// ([]int, []Image, …) is a list too. Image and Rich values can sit
+// anywhere in it.
+//
+// {{#if}} and {{#unless}} see a value as a value tag does: nil (also a nil
+// *Image or *Rich, map or slice), false, "", zero, a Rich with no text and an
+// empty list or map are false.
 //
 // On success it returns any warnings. On failure it returns an *Error listing
 // every problem, and doc is unchanged.
