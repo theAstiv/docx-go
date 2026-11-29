@@ -262,6 +262,33 @@ func TestRoundDecimal_ExtremeExponents(t *testing.T) {
 	}
 }
 
+// decimalString must not depend on strconv.ParseFloat's reading of long
+// mantissas, which differs between Go versions (1.27 reads
+// "1" + 100,000 zeros + "e-100000" as out of range).
+func TestDecimalString_Syntax(t *testing.T) {
+	zeros := strings.Repeat("0", 100000)
+	ok := []string{
+		"0", "-0", "+1", "1.", ".5", "-.5", "1.5e3", "1E-3", "1e+3", " 12 ",
+		"1e-999999", "1" + zeros + "e-100000", "0." + zeros + "15e100001",
+		"1.7976931348623157e308",
+	}
+	bad := []string{
+		"", " ", "+", "-", ".", "e3", "1e", "1e+", "1.2.3", "1e3.5", "--1",
+		"0x10", "0x1p3", "inf", "-Inf", "NaN", "1_000", "1,000", "١٢", "1 2",
+		"1e309", "-1e400", "1.8e308", "1" + zeros + "e400",
+	}
+	for _, s := range ok {
+		if _, err := decimalString(s); err != nil {
+			t.Errorf("decimalString(%.40q): %v, want accepted", s, err)
+		}
+	}
+	for _, s := range bad {
+		if _, err := decimalString(s); err == nil {
+			t.Errorf("decimalString(%.40q) accepted, want an error", s)
+		}
+	}
+}
+
 type nilStringer struct{ s string }
 
 func (n *nilStringer) String() string { return n.s }

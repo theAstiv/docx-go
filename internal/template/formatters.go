@@ -253,8 +253,68 @@ const maxRoundedDigits = 400
 // arithmetic on it from overflowing.
 const maxExponent = 1 << 40
 
-// splitDecimal splits a decimal number that strconv.ParseFloat accepted
-// into its sign, its significant digits (no leading zeros; "" for zero) and
+// decimalSyntax reports whether s is a plain decimal number: an optional
+// sign, digits with at most one '.', at least one digit, and an optional
+// exponent (e or E, optional sign, at least one digit). Hex, inf, nan and
+// underscores, which strconv.ParseFloat also accepts, are refused.
+//
+// The check is ours, not ParseFloat's: Go 1.27's ParseFloat misreads
+// mantissas of many thousand digits ("1" + 100,000 zeros + "e-100000" is
+// out of range, "0." + 100,000 zeros + "15e100001" is 0), so the result
+// would depend on the Go version.
+func decimalSyntax(s string) bool {
+	i := 0
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		i++
+	}
+	nd := 0
+	for ; i < len(s) && s[i] >= '0' && s[i] <= '9'; i++ {
+		nd++
+	}
+	if i < len(s) && s[i] == '.' {
+		i++
+		for ; i < len(s) && s[i] >= '0' && s[i] <= '9'; i++ {
+			nd++
+		}
+	}
+	if nd == 0 {
+		return false
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		ne := 0
+		for ; i < len(s) && s[i] >= '0' && s[i] <= '9'; i++ {
+			ne++
+		}
+		if ne == 0 {
+			return false
+		}
+	}
+	return i == len(s)
+}
+
+// inFloat64Range reports whether the decimal number s (decimalSyntax) is
+// within float64 range. Only overflow counts: a value too small for
+// float64 rounds to zero, as ParseFloat does. ParseFloat sees a short form,
+// the first 20 significant digits and the exponent, which every Go version
+// reads alike; the truncation can only matter within 10^-19 of the largest
+// float64.
+func inFloat64Range(s string) bool {
+	_, digits, shift := splitDecimal(s)
+	if digits == "" {
+		return true
+	}
+	keep := min(len(digits), 20)
+	short := digits[:keep] + "e" + strconv.FormatInt(shift+int64(len(digits)-keep), 10)
+	_, err := strconv.ParseFloat(short, 64)
+	return err == nil
+}
+
+// splitDecimal splits a decimal number that decimalSyntax accepted into
+// its sign, its significant digits (no leading zeros; "" for zero) and
 // the power of ten they are scaled by: |v| = digits · 10^shift.
 func splitDecimal(s string) (neg bool, digits string, shift int64) {
 	if s != "" && (s[0] == '-' || s[0] == '+') {
@@ -307,7 +367,7 @@ func decimalString(v any) (string, error) {
 		return decimalString(x.String())
 	case string:
 		s := strings.TrimSpace(x)
-		if _, err := strconv.ParseFloat(s, 64); err != nil || strings.ContainsAny(s, "xXnNiIpP_") {
+		if !decimalSyntax(s) || !inFloat64Range(s) {
 			return "", fmt.Errorf("%q is not a number", x)
 		}
 		return s, nil
