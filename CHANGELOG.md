@@ -22,6 +22,7 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 
 - Templating: block tags nest at most 100 deep (paragraph and row ranges together, through table cells). Deeper nesting fails with `ErrOutputLimit` in both modes.
 - `Open` checks the root element of the main document, styles, settings, numbering, header and footer parts, and refuses the wrong one with `ErrMalformedPart`. Strict OOXML parts (`purl.oclc.org` namespaces), which docx-go does not support, now fail to open.
+- `Paragraph.AddSectionBreak` writes a section break only for a paragraph at the top level of the body. In a table cell, header or footer, Word ignores a section break, and the returned Section's `SetHeader` wrote a header reference into the header part that named a relationship of the main document, plus a new header part. There, and for a paragraph no longer in the document, the returned Section is now detached: nothing is written, and its `SetHeader` and `SetFooter` return `nil`. `SectionBreak` on such a paragraph still reads an existing break, but its `SetHeader` and `SetFooter` also return `nil`.
 
 ## v0.5.0: templating 2
 
