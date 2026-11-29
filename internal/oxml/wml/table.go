@@ -68,6 +68,58 @@ func (r *RawTableCell) UnmarshalXML(d *xml.Decoder, start xml.StartElement) erro
 	return r.E.UnmarshalXML(d, start)
 }
 
+// MaxGridColumns is the most grid columns a Word table can have.
+const MaxGridColumns = 63
+
+// GridColumns returns how many grid columns the cells inside r cover: the
+// w:gridSpan (at least 1) of every w:tc it wraps, such as the cells of a
+// cell-level content control or custom XML element, summed and clamped to
+// MaxGridColumns. Row-level markup that holds no cell (a bookmark) covers 0.
+func (r *RawTableCell) GridColumns() int64 {
+	if r == nil || r.E == nil {
+		return 0
+	}
+	if r.E.QName == ns.Qn("w:tc") {
+		return rawTcSpan(r.E)
+	}
+	return rawCellColumns(r.E)
+}
+
+// rawCellColumns sums the spans of the w:tc elements below re, not looking
+// inside a cell (a nested table's cells are not the row's).
+func rawCellColumns(re *raw.RawElement) int64 {
+	var n int64
+	for _, k := range rawKids(re) {
+		if n >= MaxGridColumns {
+			break
+		}
+		if k.QName == ns.Qn("w:tc") {
+			n += rawTcSpan(k)
+		} else {
+			n += rawCellColumns(k)
+		}
+	}
+	return min(n, MaxGridColumns)
+}
+
+// rawTcSpan returns the w:gridSpan of a raw w:tc, between 1 and
+// MaxGridColumns.
+func rawTcSpan(tc *raw.RawElement) int64 {
+	pr := rawFindChild(rawKids(tc), ns.Qn("w:tcPr"))
+	if pr == nil {
+		return 1
+	}
+	gs := rawFindChild(rawKids(pr), ns.Qn("w:gridSpan"))
+	if gs == nil {
+		return 1
+	}
+	v := parseInt64Ptr(attrNS(gs.Attrs, ns.W, "val"))
+	if v == nil || *v < 1 {
+		return 1
+	}
+	return min(*v, MaxGridColumns)
+}
+
 // ── CT_Tbl ────────────────────────────────────────────────────────────────
 
 // CT_Tbl is the w:tbl element.
