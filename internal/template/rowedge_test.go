@@ -50,6 +50,57 @@ func TestRowEdge_TagInRawContent(t *testing.T) {
 	}
 }
 
+// The edge tags a later level will see, behind the visible ones: tags that
+// pair inside their paragraph, or become a marker paragraph paired in the
+// cell, are not row edges once revealed (v0.5.0 review M7).
+func TestRowEdge_HiddenEdges(t *testing.T) {
+	ps := func(texts ...string) string {
+		var s string
+		for _, x := range texts {
+			s += `<w:p><w:r><w:t xml:space="preserve">` + x + `</w:t></w:r></w:p>`
+		}
+		return s
+	}
+	cases := []struct {
+		name        string
+		first, last string // cell contents
+		lead, trail string // texts of the hidden tags, joined
+	}{
+		{"stacked", ps("{{#each a}} {{#if .x}}{{#unless .y}}X"), ps("2{{/unless}} {{/if}}{{/each}}"),
+			"{{#if .x}}{{#unless .y}}", "{{/unless}}{{/if}}"},
+		{"after else", ps("{{else}}{{#if .x}}X"), ps("2"), "{{#if .x}}", ""},
+		{"text between", ps("{{#each a}}X{{#if .x}}"), ps("{{/if}}Y{{/each}}"), "", ""},
+		{"value tag between", ps("{{#each a}}{{.n}}{{#if .x}}"), ps("2{{/each}}"), "", ""},
+		{"inline", ps("{{#each a}}{{#if .x}}X{{/if}}"), ps("{{#if .y}}Y{{/if}}{{/each}}"), "", ""},
+		{"marker in cell", ps("{{#each a}}{{#if .x}}", "X", "{{/if}}"), ps("2{{/each}}"), "", ""},
+		{"marker unpaired in cell", ps("{{#each a}}{{#if .x}}", "X"), ps("2{{/if}}{{/each}}"), "{{#if .x}}", "{{/if}}"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var tbl wml.CT_Tbl
+			src := `<w:tbl ` + testNS + `><w:tr><w:tc>` + tc.first + `</w:tc><w:tc>` + tc.last + `</w:tc></w:tr></w:tbl>`
+			if err := xml.Unmarshal([]byte(src), &tbl); err != nil {
+				t.Fatal(err)
+			}
+			row, _ := tbl.Children[0].(*wml.CT_Tr)
+			e := (&engine{}).edges(row)
+			join := func(tags []tag) string {
+				var s string
+				for _, x := range tags {
+					s += x.text
+				}
+				return s
+			}
+			if got := join(e.lead); got != tc.lead {
+				t.Errorf("lead = %q, want %q", got, tc.lead)
+			}
+			if got := join(e.trail); got != tc.trail {
+				t.Errorf("trail = %q, want %q", got, tc.trail)
+			}
+		})
+	}
+}
+
 // Elements that show no text (a bookmark, an empty content control) before a
 // row-edge tag do not stop it being a row edge.
 func TestRowEdge_TextlessElementsBeforeTag(t *testing.T) {

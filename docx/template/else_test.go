@@ -234,6 +234,188 @@ func TestElse_RowElseInOpenRow(t *testing.T) {
 	}
 }
 
+// An {{else}} or close tag at a row edge belongs to the innermost block open
+// there, even when that block opens in the same row as the one around it and
+// is only seen once the outer tag is stripped (v0.5.0 review M7: the else
+// went to the outer range and both ranges were reported unbalanced).
+func TestElse_RowsNestedInSameRow(t *testing.T) {
+	tests := []struct {
+		name string
+		rows [][]string
+		data map[string]any
+		want string
+	}{
+		{"inner if takes the else",
+			[][]string{
+				{"{{#each a}}{{#if .x}}X{{.n}}", "1"},
+				{"{{else}}Y{{.n}}", "2{{/if}}{{/each}}"},
+			},
+			map[string]any{"a": []any{
+				map[string]any{"x": true, "n": "a"},
+				map[string]any{"x": false, "n": "b"},
+			}},
+			"Xa | 1\nYb | 2"},
+		{"outer each takes the else when the inner if is inline",
+			[][]string{
+				{"{{#each a}}{{#if .x}}X{{/if}}{{.n}}", "1"},
+				{"{{else}}none", "—{{/each}}"},
+			},
+			map[string]any{"a": []any{map[string]any{"x": true, "n": "a"}, map[string]any{"x": false, "n": "b"}}},
+			"Xa | 1\nb | 1"},
+		{"outer each else, empty list",
+			[][]string{
+				{"{{#each a}}{{#if .x}}X{{/if}}{{.n}}", "1"},
+				{"{{else}}none", "—{{/each}}"},
+			},
+			map[string]any{"a": []any{}},
+			"none | —"},
+		{"inner range closes in an earlier row than the outer, outer else taken",
+			[][]string{
+				{"{{#if ok}}{{#each a}}{{.}}", "r"},
+				{"z", "{{/each}}"},
+				{"{{else}}none", "{{/if}}"},
+			},
+			map[string]any{"ok": false, "a": []any{"1"}},
+			"none | "},
+		{"inner range closes in an earlier row than the outer, then taken",
+			[][]string{
+				{"{{#if ok}}{{#each a}}{{.}}", "r"},
+				{"z", "{{/each}}"},
+				{"{{else}}none", "{{/if}}"},
+			},
+			map[string]any{"ok": true, "a": []any{"1", "2"}},
+			"1 | r\nz | \n2 | r\nz | "},
+		{"three levels",
+			[][]string{
+				{"{{#each a}}{{#if .x}}{{#if .y}}XY", "1"},
+				{"{{else}}X", "2{{/if}}"},
+				{"{{else}}N", "3{{/if}}{{/each}}"},
+			},
+			map[string]any{"a": []any{
+				map[string]any{"x": true, "y": true},
+				map[string]any{"x": true, "y": false},
+				map[string]any{"x": false},
+			}},
+			"XY | 1\nX | 2\nN | 3"},
+	}
+	for _, tt := range tests {
+		for _, mode := range []template.Mode{template.Strict, template.Lenient} {
+			t.Run(fmt.Sprintf("%s/mode=%d", tt.name, mode), func(t *testing.T) {
+				doc := docx.New()
+				table(doc, tt.rows)
+				if _, err := template.Execute(doc, tt.data, template.Options{Mode: mode}); err != nil {
+					t.Fatal(err)
+				}
+				got := tableTexts(reopen(t, doc).Body())
+				if len(got) != 1 || strings.Join(got[0], "\n") != tt.want {
+					t.Errorf("got %q, want %q", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
+// A block tag after a row's open tag that becomes a paragraph range of the
+// cell once the open tag is stripped does not take a later row's else.
+func TestElse_RowsElseAfterCellParagraphRange(t *testing.T) {
+	build := func() *docx.Document {
+		doc := docx.New()
+		tbl := doc.Body().AddTable(2, 2, docx.TableOptions{})
+		texts := [][]string{{"{{#each a}}{{#if .x}}", "1"}, {"{{else}}none", "—{{/each}}"}}
+		r := 0
+		for row := range tbl.Rows() {
+			c := 0
+			for cell := range row.Cells() {
+				cell.SetText(texts[r][c])
+				if r == 0 && c == 0 {
+					cell.AddParagraph().AddRun("X")
+					cell.AddParagraph().AddRun("{{/if}}")
+				}
+				c++
+			}
+			r++
+		}
+		return doc
+	}
+	for _, tt := range []struct {
+		a    []any
+		want string
+	}{
+		{[]any{map[string]any{"x": true}, map[string]any{"x": false}}, "X | 1\n | 1"},
+		{[]any{}, "none | —"},
+	} {
+		for _, mode := range []template.Mode{template.Strict, template.Lenient} {
+			doc := build()
+			if _, err := template.Execute(doc, map[string]any{"a": tt.a}, template.Options{Mode: mode}); err != nil {
+				t.Fatalf("a=%d mode=%d: %v", len(tt.a), mode, err)
+			}
+			got := tableTexts(reopen(t, doc).Body())
+			if len(got) != 1 || strings.Join(got[0], "\n") != tt.want {
+				t.Errorf("a=%d mode=%d: got %q, want %q", len(tt.a), mode, got, tt.want)
+			}
+		}
+	}
+}
+
+// Nested row ranges that open in one row keep the else placement rules:
+// these stay errors whatever the data and mode.
+func TestElse_RowsNestedInSameRowErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		rows [][]string
+		want error
+	}{
+		{"stray row else",
+			[][]string{{"a", "b"}, {"{{else}}c", "d"}},
+			template.ErrMisplacedBlock},
+		{"second else for the inner block",
+			[][]string{
+				{"{{#each a}}{{#if .x}}X", "1"},
+				{"{{else}}Y", "2"},
+				{"{{else}}Z", "3{{/if}}{{/each}}"},
+			},
+			template.ErrUnbalancedBlock},
+		{"else inside the text of a row",
+			[][]string{
+				{"{{#each a}}{{#if .x}}X", "1"},
+				{"Y {{else}}", "2{{/if}}{{/each}}"},
+			},
+			template.ErrMisplacedBlock},
+		{"else in the inner range's opening row",
+			[][]string{
+				{"{{#each a}}{{#if .x}}X", "{{else}}1"},
+				{"Y", "2{{/if}}{{/each}}"},
+			},
+			template.ErrMisplacedBlock},
+		{"crossed closes",
+			[][]string{
+				{"{{#each a}}{{#if .x}}X", "1"},
+				{"{{else}}Y", "2{{/each}}{{/if}}"},
+			},
+			template.ErrUnbalancedBlock},
+	}
+	for _, tt := range tests {
+		for _, mode := range []template.Mode{template.Strict, template.Lenient} {
+			for _, x := range []bool{true, false} {
+				for _, n := range []int{0, 1} {
+					t.Run(fmt.Sprintf("%s/mode=%d/x=%v/n=%d", tt.name, mode, x, n), func(t *testing.T) {
+						a := []any{}
+						if n > 0 {
+							a = append(a, map[string]any{"x": x})
+						}
+						doc := docx.New()
+						table(doc, tt.rows)
+						_, err := template.Execute(doc, map[string]any{"a": a}, template.Options{Mode: mode})
+						if !errors.Is(err, tt.want) {
+							t.Errorf("err = %v, want %v", err, tt.want)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
 // Each structural error is reported once, even when the branch holding it
 // is also rendered (the structure check and execution both see it) or
 // repeated by a loop.

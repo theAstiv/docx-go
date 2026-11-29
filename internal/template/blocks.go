@@ -594,10 +594,13 @@ func (en *engine) expandTable(t *wml.CT_Tbl, sc *scope, loc Location) bool {
 }
 
 // rowEdges are the block tags at a row's edges: an open or else tag at the
-// start of its first cell, a close tag at the end of its last.
+// start of its first cell, a close tag at the end of its last. lead and
+// trail are the edge tags later levels will see once these are stripped
+// (hiddenEdges).
 type rowEdges struct {
 	open, els, close           tag
 	hasOpen, hasElse, hasClose bool
+	lead, trail                []tag
 }
 
 // edges returns a row's edge tags. Row ranges are found level by level (an
@@ -615,6 +618,7 @@ func (en *engine) edges(row *wml.CT_Tr) rowEdges {
 		e.els, e.hasElse = rowElse(row)
 	}
 	e.close, e.hasClose = en.rowClose(row)
+	e.lead, e.trail = en.hiddenEdges(row, e)
 	if en.rowEdgeMemo == nil {
 		en.rowEdgeMemo = map[*wml.CT_Tr]rowEdges{}
 	}
@@ -622,11 +626,209 @@ func (en *engine) edges(row *wml.CT_Tr) rowEdges {
 	return e
 }
 
+// hiddenEdges returns the row-edge tags that later levels will see in row
+// once this level's are stripped: the open and else tags right after the
+// visible open or else at the start of the first cell (lead), and the close
+// tags right before the visible close at the end of the last cell (trail,
+// in text order). In `{{#each a}}{{#if .x}}X`, {{#if .x}} is in lead. A tag
+// ends the sequence when, once revealed, it would not be a row edge: when
+// it pairs inside its own paragraph (an inline range), or when it would be
+// alone in its paragraph and pair with a marker paragraph of the same cell.
+func (en *engine) hiddenEdges(row *wml.CT_Tr, e rowEdges) (lead, trail []tag) {
+	if e.hasOpen || e.hasElse {
+		vis := e.open
+		if !e.hasOpen {
+			vis = e.els
+		}
+		cell := edgeCell(row, true)
+		p, _ := cell.Children[0].(*wml.CT_P) // rowOpen/rowElse found one
+		lead = en.hiddenRun(cell, 0, p, vis, true)
+	}
+	if e.hasClose {
+		cell := edgeCell(row, false)
+		last := len(cell.Children) - 1
+		p, _ := cell.Children[last].(*wml.CT_P) // rowClose found one
+		trail = en.hiddenRun(cell, last, p, e.close, false)
+	}
+	return lead, trail
+}
+
+// hiddenRun returns, for hiddenEdges, the block tags that follow vis, the
+// edge tag at the start (first) of p, or precede it at the end, in text
+// order. p is paragraph idx of cell.
+func (en *engine) hiddenRun(cell *wml.CT_Tc, idx int, p *wml.CT_P, vis tag, first bool) []tag {
+	// rest is the edge text left once vis is stripped. Most rows have no
+	// tag right after vis; they are told apart without lexing.
+	var rest string
+	if first {
+		rest = strings.TrimLeft(strings.TrimPrefix(strings.TrimLeft(edgeText(p, true), " \t"), vis.text), " \t")
+		if !strings.HasPrefix(rest, "{{") {
+			return nil
+		}
+	} else {
+		rest = strings.TrimRight(strings.TrimSuffix(strings.TrimRight(edgeText(p, false), " \t"), vis.text), " \t")
+		if !strings.HasSuffix(rest, "}}") {
+			return nil
+		}
+	}
+	// The block tags of the paragraph's full text, where inline ranges are
+	// paired (as inlineAtEdge pairs them). The edge text is a prefix (or a
+	// suffix) of it, so the edge tags begin (or end) this list.
+	text := p.Text()
+	all, _ := lexTags(text)
+	ptags := blockTagsOf(all)
+	if len(ptags) < 2 {
+		return nil
+	}
+	visIdx := 0
+	if !first {
+		visIdx = len(ptags) - 1
+	}
+	if ptags[visIdx].text != vis.text {
+		return nil
+	}
+	paired := inlinePaired(ptags)
+	var out []tag
+	for n := 1; n < len(ptags); n++ {
+		// The n-th block tag from the edge must come next in the edge text,
+		// after only spaces and tabs (all rowOpen and rowClose trim).
+		pi := n
+		if !first {
+			pi = len(ptags) - 1 - n
+		}
+		t := ptags[pi]
+		if first {
+			rest = strings.TrimLeft(rest, " \t")
+			if !strings.HasPrefix(rest, t.text) {
+				break
+			}
+			rest = rest[len(t.text):]
+		} else {
+			rest = strings.TrimRight(rest, " \t")
+			if !strings.HasSuffix(rest, t.text) {
+				break
+			}
+			rest = rest[:len(rest)-len(t.text)]
+		}
+		if paired[pi] {
+			break
+		}
+		edgeKind := t.kind == tagClose
+		if first {
+			edgeKind = t.kind == tagOpen || t.kind == tagElse
+		}
+		if !edgeKind {
+			break
+		}
+		// Alone once the tags before it are stripped: no other block tag
+		// follows it (checked first, so the text is not trimmed per tag),
+		// and no text.
+		alone := pi == len(ptags)-1 && strings.TrimSpace(text[ptags[pi].end:]) == ""
+		if !first {
+			alone = pi == 0 && strings.TrimSpace(text[:ptags[pi].start]) == ""
+		}
+		if t.kind != tagElse && alone && en.pairedInCellAs(cell, idx, &t) {
+			break
+		}
+		out = append(out, t)
+	}
+	if !first {
+		slices.Reverse(out)
+	}
+	return out
+}
+
+// inlinePaired reports, for each of a paragraph's block tags, whether it is
+// part of an inline range.
+func inlinePaired(tags []tag) []bool {
+	paired := make([]bool, len(tags))
+	roots, _ := inlinePairs(tags)
+	stack := roots
+	for len(stack) > 0 {
+		p := stack[len(stack)-1]
+		stack = append(stack[:len(stack)-1], p.children...)
+		paired[p.open], paired[p.close] = true, true
+		if p.els >= 0 {
+			paired[p.els] = true
+		}
+	}
+	return paired
+}
+
+// hiddenOwned returns the rows whose visible else (els) or close tag belongs
+// to a block that opens at a row edge but is hidden at this level: in
+//
+//	row 1: {{#each a}}{{#if .x}}X | 1
+//	row 2: {{else}}Y | 2{{/if}}{{/each}}
+//
+// the else is row 2's visible edge tag, but it belongs to {{#if .x}}, which
+// the #each level does not see until it strips {{#each a}}. Such tags are
+// left for the level that sees their block. Every edge tag of rows, visible
+// and hidden, is paired with one stack to find the owners. When they do not
+// pair, both maps are nil and the visible tags are paired as they are, so
+// pair reports the error.
+func (en *engine) hiddenOwned(rows []wml.TableRowElement) (els, closes map[int]bool) {
+	type openTag struct {
+		t       tag
+		visible bool
+	}
+	var stack []openTag
+	els, closes = map[int]bool{}, map[int]bool{}
+	hidden := false
+	for k, r := range rows {
+		row, ok := r.(*wml.CT_Tr)
+		if !ok {
+			continue
+		}
+		e := en.edges(row)
+		if e.hasOpen {
+			stack = append(stack, openTag{t: e.open, visible: true})
+		}
+		if e.hasElse {
+			if len(stack) == 0 {
+				return nil, nil
+			}
+			if !stack[len(stack)-1].visible {
+				els[k] = true
+			}
+		}
+		for _, t := range e.lead {
+			hidden = true
+			if t.kind == tagOpen {
+				stack = append(stack, openTag{t: t, visible: false})
+			} else if len(stack) == 0 {
+				return nil, nil
+			}
+		}
+		for _, t := range e.trail {
+			hidden = true
+			if len(stack) == 0 || stack[len(stack)-1].t.block != t.block {
+				return nil, nil
+			}
+			stack = stack[:len(stack)-1]
+		}
+		if e.hasClose {
+			if len(stack) == 0 || stack[len(stack)-1].t.block != e.close.block {
+				return nil, nil
+			}
+			if !stack[len(stack)-1].visible {
+				closes[k] = true
+			}
+			stack = stack[:len(stack)-1]
+		}
+	}
+	if len(stack) > 0 || !hidden {
+		return nil, nil
+	}
+	return els, closes
+}
+
 // expandRows appends to out the expansion of the row ranges among rows and
 // the other rows, filled.
 func (en *engine) expandRows(rows []wml.TableRowElement, rlocs []Location, sc *scope, out []wml.TableRowElement) []wml.TableRowElement {
 	var marks []mark
 	opens := map[int]tag{}
+	innerElse, innerClose := en.hiddenOwned(rows)
 	for k, r := range rows {
 		row, ok := r.(*wml.CT_Tr)
 		if !ok {
@@ -636,10 +838,10 @@ func (en *engine) expandRows(rows []wml.TableRowElement, rlocs []Location, sc *s
 		if e.hasOpen {
 			marks = append(marks, mark{idx: k, t: e.open, loc: rlocs[k]})
 			opens[k] = e.open
-		} else if e.hasElse {
+		} else if e.hasElse && !innerElse[k] {
 			marks = append(marks, mark{idx: k, t: e.els, loc: rlocs[k]})
 		}
-		if e.hasClose {
+		if e.hasClose && !innerClose[k] {
 			marks = append(marks, mark{idx: k, t: e.close, loc: rlocs[k]})
 		}
 	}
@@ -847,8 +1049,19 @@ func (en *engine) rowClose(row *wml.CT_Tr) (tag, bool) {
 // pairedInCell reports whether the marker paragraph at index idx of cell is
 // one end of a balanced paragraph range inside the cell.
 func (en *engine) pairedInCell(cell *wml.CT_Tc, idx int) bool {
+	return en.pairedInCellAs(cell, idx, nil)
+}
+
+// pairedInCellAs is pairedInCell with the paragraph at idx read as the
+// marker paragraph of as, when as is not nil: what it will be once the row
+// tags before (or after) as are stripped.
+func (en *engine) pairedInCellAs(cell *wml.CT_Tc, idx int, as *tag) bool {
 	var marks []mark
 	for i, b := range cell.Children {
+		if i == idx && as != nil {
+			marks = append(marks, mark{idx: i, t: *as, loc: Location{}})
+			continue
+		}
 		if p, ok := b.(*wml.CT_P); ok {
 			if t, ok := marker(p); ok {
 				marks = append(marks, mark{idx: i, t: t, loc: Location{}})
