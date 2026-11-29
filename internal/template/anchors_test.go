@@ -87,6 +87,36 @@ func TestBlockDrop_WarnsReferencedBookmark(t *testing.T) {
 	}
 }
 
+// Bookmark names compare case-insensitively, as in Word: a link to "TARGET"
+// points at a dropped "Target", but a dropped "Target" whose name survives
+// in another bookmark ("TARGET") leaves nothing dangling.
+func TestBlockDrop_BookmarkNamesIgnoreCase(t *testing.T) {
+	dropped := tp("{{#if show}}") +
+		`<w:p><w:bookmarkStart w:id="5" w:name="Target"/><w:r><w:t>t</w:t></w:r><w:bookmarkEnd w:id="5"/></w:p>` +
+		tp("{{/if}}")
+	link := `<w:p><w:hyperlink w:anchor="TARGET"><w:r><w:t>see</w:t></w:r></w:hyperlink></w:p>`
+	survivor := `<w:p><w:bookmarkStart w:id="6" w:name="TARGET"/><w:r><w:t>u</w:t></w:r><w:bookmarkEnd w:id="6"/></w:p>`
+	warned := func(inner string) bool {
+		t.Helper()
+		_, warnings, err := executeBody(t, inner, map[string]any{"show": false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range warnings {
+			if strings.Contains(w.Err.Error(), `"Target"`) {
+				return true
+			}
+		}
+		return false
+	}
+	if !warned(dropped + link) {
+		t.Error("no warning for a dropped bookmark a link names in another case")
+	}
+	if warned(dropped + survivor + link) {
+		t.Error("warned about a dropped bookmark whose name another bookmark still holds")
+	}
+}
+
 // A field that starts in a branch and ends outside it, or a marker
 // paragraph that holds a drawing, is refused whatever the data.
 func TestBlockDrop_Refusals(t *testing.T) {

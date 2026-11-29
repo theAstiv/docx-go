@@ -98,6 +98,70 @@ func TestBookmark_DuplicateAcrossStories(t *testing.T) {
 	}
 }
 
+// Word compares bookmark names case-insensitively: "Intro" and "intro" are
+// one bookmark to it, so the duplicate check folds case. Names are kept as
+// written.
+func TestBookmark_DuplicateIgnoresCase(t *testing.T) {
+	d := docx.New()
+	hdr := d.LastSection().SetHeader(docx.HeaderDefault)
+	if _, err := hdr.AddParagraph().AddBookmark("intro"); err != nil {
+		t.Fatal(err)
+	}
+	bp := d.Body().AddParagraph()
+	for _, name := range []string{"Intro", "INTRO", "iNtRo"} {
+		if _, err := bp.AddBookmark(name); !errors.Is(err, docx.ErrDuplicateBookmark) {
+			t.Errorf("AddBookmark(%q) with %q present: err = %v, want ErrDuplicateBookmark", name, "intro", err)
+		}
+	}
+	bm, err := bp.AddBookmark("Überblick")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bm.Name() != "Überblick" {
+		t.Errorf("Name = %q, want the name as written", bm.Name())
+	}
+	if _, err := d.Body().AddParagraph().AddBookmark("ÜBERBLICK"); !errors.Is(err, docx.ErrDuplicateBookmark) {
+		t.Errorf("AddBookmark(ÜBERBLICK) with Überblick present: err = %v, want ErrDuplicateBookmark", err)
+	}
+	if countBookmarks(d) != 2 {
+		t.Errorf("want 2 bookmarks, got %d", countBookmarks(d))
+	}
+
+	// The same through a reopened document, whose names come from the scan.
+	d2 := reopen(t, d)
+	if _, err := d2.Body().AddParagraph().AddBookmark("INTRO"); !errors.Is(err, docx.ErrDuplicateBookmark) {
+		t.Errorf("reopened: AddBookmark(INTRO) err = %v, want ErrDuplicateBookmark", err)
+	}
+}
+
+// Document.Bookmark prefers the exact name and falls back to a
+// case-insensitive match, as Word resolves a link or REF field.
+func TestBookmark_LookupIgnoresCase(t *testing.T) {
+	d := docx.New()
+	if _, err := d.Body().AddParagraph().AddBookmark("Intro"); err != nil {
+		t.Fatal(err)
+	}
+	bm := d.Bookmark("INTRO")
+	if bm == nil {
+		t.Fatal("Bookmark(INTRO) = nil, want the bookmark named Intro")
+	}
+	if bm.Name() != "Intro" {
+		t.Errorf("Name = %q, want Intro", bm.Name())
+	}
+
+	// A file may hold names that differ only in case; the exact one wins.
+	d2 := notesDoc(t, `<w:p><w:bookmarkStart w:id="1" w:name="INTRO"/><w:r><w:t>body</w:t></w:r>`+
+		`<w:bookmarkEnd w:id="1"/>`+footnoteRef("1")+`</w:p>`)
+	for _, name := range []string{"INTRO", "Intro"} {
+		if b := d2.Bookmark(name); b == nil || b.Name() != name {
+			t.Errorf("Bookmark(%q) = %v, want the exact match", name, b)
+		}
+	}
+	if b := d2.Bookmark("intro"); b == nil {
+		t.Error("Bookmark(intro) = nil, want a case-insensitive match")
+	}
+}
+
 func TestBookmark_IDsUniqueAcrossStories(t *testing.T) {
 	d := docx.New()
 	ftr := d.LastSection().SetFooter(docx.FooterDefault)
