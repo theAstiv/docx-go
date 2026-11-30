@@ -56,11 +56,16 @@ func edgesView(e rowEdges) string {
 	return sb.String()
 }
 
-// withoutEdgeCheck turns the check off for a benchmark.
-func withoutEdgeCheck(b *testing.B) {
+// withoutEdgeCheck turns the check off for a benchmark or a time-bounded
+// test. The check lexes the row again at every level, the cost afterStrip
+// removes, so with it on a timed test measures the check (several times the
+// engine's own time, and past nestTimeLimit under the race detector on a slow
+// runner). No test of the package runs in parallel, so the global is safe to
+// swap.
+func withoutEdgeCheck(tb testing.TB) {
 	saved := edgeCheck
 	edgeCheck = nil
-	b.Cleanup(func() { edgeCheck = saved })
+	tb.Cleanup(func() { edgeCheck = saved })
 }
 
 // executeTB is executeBody for benchmarks and time-bounded tests.
@@ -147,6 +152,7 @@ func TestStackedRows_EdgesNotLexedAgain(t *testing.T) {
 // Stacked row ranges stay fast at realistic and worst-case sizes, wide rows
 // included.
 func TestNesting_StackedRowsWide(t *testing.T) {
+	withoutEdgeCheck(t)
 	data := map[string]any{"a": true, "v": "x"}
 	for _, tc := range stackedRowCases {
 		t.Run(tc.name, func(t *testing.T) {

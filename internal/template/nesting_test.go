@@ -83,6 +83,7 @@ const nestTimeLimit = 30 * time.Second
 // with ErrOutputLimit instead of recursing (and, before v0.5.1, rescanning)
 // once per level (v0.5.0 review H5).
 func TestNesting_TooDeep(t *testing.T) {
+	withoutEdgeCheck(t)
 	cases := []struct{ name, body string }{
 		{"if", nestedParagraphs("if", 8000, 1)},
 		{"each", nestedParagraphs("each", 8000, 1)},
@@ -117,6 +118,7 @@ func TestNesting_AtLimit(t *testing.T) {
 	if testing.Short() {
 		t.Skip("large template")
 	}
+	withoutEdgeCheck(t)
 	for _, block := range []string{"if", "each"} {
 		t.Run(block, func(t *testing.T) {
 			const middle = 20000
@@ -172,6 +174,7 @@ func TestNesting_StackedRowsWithElse(t *testing.T) {
 		}
 	})
 	t.Run("too deep", func(t *testing.T) {
+		withoutEdgeCheck(t)
 		start := time.Now()
 		_, _, err := executeBody(t, stackedRows(3000), nestData)
 		if !errors.Is(err, ErrOutputLimit) {
