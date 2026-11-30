@@ -22,6 +22,19 @@ type EighthPoint int32
 // Used for table widths expressed as percentages.
 type FiftiethPercent int32
 
+// ThousandthPercent is one thousandth of a percent (100000 = 100%), the
+// DrawingML percentage (ST_Percentage). Used for picture crops.
+type ThousandthPercent int32
+
+// PercentThousandths returns a ThousandthPercent value for the given
+// percentage (PercentThousandths(12.5) is 12500).
+func PercentThousandths(pct float64) ThousandthPercent {
+	return ThousandthPercent(round32(pct * 1000))
+}
+
+// Percent converts a ThousandthPercent to a floating-point percentage.
+func (p ThousandthPercent) Percent() float64 { return float64(p) / 1000 }
+
 // LineSpacing240 is one two-hundred-fortieth of a line.
 // Used for w:spacing/@w:line when lineRule="auto".
 type LineSpacing240 int32

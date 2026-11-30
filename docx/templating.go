@@ -86,7 +86,7 @@ func templateImage(d any, part string, img itemplate.ImageValue, docPrID int64) 
 	if !ok || doc == nil || doc.pkg == nil {
 		return nil, errors.New("docx: no document to add the image to")
 	}
-	opts := ImageOptions{Width: EMU(img.Width), Height: EMU(img.Height), AltText: img.AltText, Title: img.Title}
+	opts := ImageOptions{Width: EMU(img.Width), Height: EMU(img.Height), AltText: img.AltText, Title: img.Title, FallbackPNG: img.FallbackPNG}
 	pic, err := newPicture(doc.pkg, part, img.Data, opts, func() int64 { return docPrID })
 	if err != nil && (errors.Is(err, ErrUnsupportedImage) || errors.Is(err, ErrInvalidImageSize) || errors.Is(err, ErrImageTooLarge)) {
 		// The caller's image data is unusable: an issue, not a failure.

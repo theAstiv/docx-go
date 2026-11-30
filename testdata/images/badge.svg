@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Test asset for SVG pictures. Its PNG fallback is drawn by badgePNG in
+     docx/floating_test.go: the same shapes at 120 x 60 pixels. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60">
+  <rect x="0" y="0" width="120" height="60" fill="#1F4E79"/>
+  <circle cx="30" cy="30" r="20" fill="#F2C14E"/>
+  <rect x="60" y="20" width="50" height="20" fill="#FFFFFF"/>
+</svg>

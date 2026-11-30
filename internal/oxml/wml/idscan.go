@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 
+	"github.com/theAstiv/docx-go/internal/oxml/dml"
 	"github.com/theAstiv/docx-go/internal/oxml/ns"
 	"github.com/theAstiv/docx-go/internal/oxml/raw"
 )
@@ -39,7 +40,34 @@ type IDScan struct {
 	// MoveNames holds the w:name of every move range start. Only
 	// ScanAnnotations and ScanPart fill it.
 	MoveNames []string
+	// RelativeHeights holds the relativeHeight (z-order) of every floating
+	// drawing (wp:anchor), typed or raw.
+	RelativeHeights []int64
 }
+
+// FirstRelativeHeight is the relativeHeight Word gives the first floating
+// object it adds to a document.
+const FirstRelativeHeight = 251658240
+
+// NextRelativeHeight returns a relativeHeight above every one in s (so a
+// new floating drawing is in front of the existing ones), or
+// FirstRelativeHeight when that is higher. It never exceeds the
+// xsd:unsignedInt maximum: once that is reached, it is returned again.
+func (s *IDScan) NextRelativeHeight() int64 {
+	next := int64(FirstRelativeHeight)
+	for _, h := range s.RelativeHeights {
+		if h >= next && h < MaxRelativeHeight {
+			next = h + 1
+		} else if h >= MaxRelativeHeight {
+			next = MaxRelativeHeight
+		}
+	}
+	return next
+}
+
+// MaxRelativeHeight is the largest relativeHeight: the attribute is
+// xsd:unsignedInt.
+const MaxRelativeHeight = math.MaxUint32
 
 // Referenced reports whether the scan holds a reference of kind with id.
 func (s *IDScan) Referenced(kind MarkKind, id int64) bool {
@@ -88,6 +116,10 @@ func scanStart(name xml.Name, attrs []xml.Attr, s *IDScan) {
 			ref.ID = *n
 		}
 		s.Bookmarks = append(s.Bookmarks, ref)
+	case ns.Qn("wp:anchor"):
+		if n := parseInt64Ptr(attrLocal(attrs, "relativeHeight")); n != nil {
+			s.RelativeHeights = append(s.RelativeHeights, *n)
+		}
 	case ns.Qn("w:dataBinding"), ns.Qn("w15:dataBinding"):
 		if id := attrAnyNS(attrs, "storeItemID"); id != "" {
 			s.StoreItemIDs = append(s.StoreItemIDs, id)
@@ -233,15 +265,23 @@ func scanDrawing(d *CT_Drawing, s *IDScan) {
 	if in := d.Inline; in != nil && in.DocPr != nil {
 		s.DocPr = append(s.DocPr, in.DocPr.ID)
 	}
+	if an := d.Anchor; an != nil {
+		if an.DocPr != nil {
+			s.DocPr = append(s.DocPr, an.DocPr.ID)
+		}
+		if h, ok := an.RelativeHeight(); ok {
+			s.RelativeHeights = append(s.RelativeHeights, h)
+		}
+	}
 	for _, re := range drawingRaws(d) {
 		scanRaw(re, s)
 	}
 }
 
-// drawingRaws returns every raw part of a drawing, in document order: an
-// anchored drawing (wp:anchor) as a whole, and the raw pieces of a typed
-// inline picture. Text boxes, with their paragraphs, pictures and anchors,
-// live in these.
+// drawingRaws returns every raw part of a drawing: the raw pieces of a typed
+// inline or anchored frame, then any raw child of the drawing (a second
+// frame) as a whole. Text boxes, with their paragraphs, pictures and
+// anchors, live in these; each piece's own content is in document order.
 func drawingRaws(d *CT_Drawing) []*raw.RawElement {
 	var out []*raw.RawElement
 	one := func(re *raw.RawElement) {
@@ -254,6 +294,28 @@ func drawingRaws(d *CT_Drawing) []*raw.RawElement {
 			one(re)
 		}
 	}
+	graphic := func(g *dml.CT_GraphicalObject) {
+		if g == nil {
+			return
+		}
+		all(g.Rest)
+		if gd := g.GraphicData; gd != nil {
+			all(gd.Rest)
+			if pic := gd.Pic; pic != nil {
+				one(pic.NvPicPr)
+				all(pic.Extras)
+				if pic.SpPr != nil {
+					all(pic.SpPr.Children)
+				}
+				if pic.BlipFill != nil {
+					all(pic.BlipFill.Rest)
+					if pic.BlipFill.Blip != nil {
+						all(pic.BlipFill.Blip.Children)
+					}
+				}
+			}
+		}
+	}
 	if in := d.Inline; in != nil {
 		if in.DocPr != nil {
 			all(in.DocPr.Children)
@@ -261,25 +323,25 @@ func drawingRaws(d *CT_Drawing) []*raw.RawElement {
 		one(in.EffectExtent)
 		one(in.CNvGraphicFramePr)
 		all(in.Extras)
-		if g := in.Graphic; g != nil {
-			all(g.Rest)
-			if gd := g.GraphicData; gd != nil {
-				all(gd.Rest)
-				if pic := gd.Pic; pic != nil {
-					one(pic.NvPicPr)
-					all(pic.Extras)
-					if pic.SpPr != nil {
-						all(pic.SpPr.Children)
-					}
-					if pic.BlipFill != nil {
-						all(pic.BlipFill.Rest)
-						if pic.BlipFill.Blip != nil {
-							all(pic.BlipFill.Blip.Children)
-						}
-					}
-				}
-			}
+		graphic(in.Graphic)
+	}
+	if an := d.Anchor; an != nil {
+		for _, x := range an.Extras {
+			one(x.E)
 		}
+		if an.PositionH != nil {
+			all(an.PositionH.Extras)
+		}
+		if an.PositionV != nil {
+			all(an.PositionV.Extras)
+		}
+		one(an.EffectExtent)
+		one(an.Wrap)
+		if an.DocPr != nil {
+			all(an.DocPr.Children)
+		}
+		one(an.CNvGraphicFramePr)
+		graphic(an.Graphic)
 	}
 	all(d.Rest)
 	return out

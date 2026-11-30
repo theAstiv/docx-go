@@ -37,7 +37,8 @@ func Clone[T Cloneable](el T) (T, error) {
 // content alike: paragraphs inside content controls and text boxes, and
 // bookmarks between table rows.
 type CloneFixup struct {
-	// StripParaIDs removes w14:paraId and w14:textId (optional attributes
+	// StripParaIDs removes w14:paraId and w14:textId, and the drawing ids
+	// wp14:anchorId and wp14:editId (optional attributes
 	// that must be unique when present).
 	StripParaIDs bool
 	// DropBookmarks removes w:bookmarkStart and w:bookmarkEnd.
@@ -225,6 +226,10 @@ func (fx *CloneFixup) fixStart(t xml.StartElement) xml.StartElement {
 		case a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns"):
 			continue
 		case fx.StripParaIDs && a.Name.Space == ns.W14 && (a.Name.Local == "paraId" || a.Name.Local == "textId"):
+			continue
+		case fx.StripParaIDs && a.Name.Space == ns.WP14 && (a.Name.Local == "anchorId" || a.Name.Local == "editId"):
+			// The drawing counterparts of paraId/textId, on wp:anchor and
+			// wp:inline; optional, and unique when present.
 			continue
 		case fx.NextDocPrID != nil && t.Name == ns.Qn("wp:docPr") && a.Name.Space == "" && a.Name.Local == "id":
 			a.Value = strconv.FormatInt(fx.NextDocPrID(), 10)
