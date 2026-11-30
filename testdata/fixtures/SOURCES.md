@@ -46,6 +46,19 @@ restored a letter inside `status`, `owner`, `link_text`, `.control` and
 builds the data in Go and writes `filled-template_rich.docx` for
 `generate-docs.sh`.
 
+Files under `merge/` are the document-append fixtures (P3c.11).
+`gen-clash-a.docx` and `gen-clash-b.docx` were written by docx-go
+(`DOCX_MERGE_FIXTURES_DIR=… go test ./docx -run TestWriteMergeFixtures`):
+both define Heading 1 and an `Accent` style in different colours, a numbered
+list, a bookmark `Results` with an internal link and `PAGEREF`/`REF` fields
+to it, a footnote, an endnote, an image of their own and a shared one, and two
+sections with first-page headers (`b` also has even-page headers). The
+`word-*.docx` files (list style / `w:numStyleLink`, picture bullets, sections
+with first and even headers, footnotes and endnotes, bookmarks with
+cross-references, clashing styles) are made by Microsoft Word through COM
+automation with `scripts/make-merge-fixtures.ps1`. `TestAppendDocument_FixturePairs`
+appends each file in this folder to the one before it.
+
 Files under `python-docx/` are from the [python-docx](https://github.com/python-openxml/python-docx) project,
 licensed under the **MIT License**. Copyright © 2013 Steve Canny. The licence text is in `NOTICE`.
 

@@ -107,6 +107,7 @@ It is a module of its own (it uses [goldmark](https://github.com/yuin/goldmark);
 | Removal | `Paragraph/Table/Row/Run.Remove()`; the other end of a cut bookmark or comment range goes too, and a cell, header or footer keeps its final paragraph. Refuses (with an error) to remove a section break or half a field |
 | Insertion | `Paragraph/Table.InsertParagraphBefore/After(text)`, `Paragraph.InsertTableAfter(rows, cols, opts)`, `Table.InsertRow(i, opts)` (copies the neighbouring row's shape) |
 | Find and replace | `Document.Replace(old, new, opts)`, `Paragraph.Replace`: finds text Word split across runs; reports the matches it could not replace |
+| Append and insert documents | `Document.AppendDocument(other, AppendOptions)`, `Body.InsertDocument(after, other, opts)`: copies styles, lists, images, links, notes and (with `KeepSourceSections`) sections with their headers and footers; renames clashing bookmarks and the fields that point at them; returns warnings for what it could not copy. See [`examples/merge`](examples/merge) |
 | Plain text | `Document/Body/Header/Footer/Cell.Text()` |
 | Document properties | `Document.CoreProperties()`: title, author, keywords, dates, … |
 

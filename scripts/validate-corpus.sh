@@ -32,6 +32,7 @@ if [[ "${DELTA_MODE}" == "false" ]]; then
     testdata/fixtures/word/*.docx
     testdata/fixtures/poi/*.docx
     testdata/fixtures/python-docx/*.docx
+    testdata/fixtures/merge/*.docx
   )
   if [[ ${#docx_files[@]} -eq 0 ]]; then
     echo "No .docx files found — corpus is empty."
@@ -47,6 +48,7 @@ fixture_files=(
   testdata/fixtures/word/*.docx
   testdata/fixtures/poi/*.docx
   testdata/fixtures/python-docx/*.docx
+  testdata/fixtures/merge/*.docx
 )
 
 if [[ ${#fixture_files[@]} -eq 0 ]]; then
