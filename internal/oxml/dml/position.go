@@ -105,7 +105,7 @@ func (p *Position) unmarshal(d *xml.Decoder, start xml.StartElement) error {
 			if err != nil {
 				return err
 			}
-			if !(first && p.typeChoice(re)) {
+			if typed := first && p.typeChoice(re); !typed {
 				p.Extras = append(p.Extras, re)
 			}
 			first = false

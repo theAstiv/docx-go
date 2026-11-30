@@ -116,7 +116,7 @@ See [`examples/edit`](examples/edit).
 
 | Feature | API surface |
 |---|---|
-| Inline images | `Run.AddImage(r, ImageOptions)` (PNG/JPEG/GIF), `Run.Images()`, `Image.Size/SetSize/AltText/Bytes`; identical images are stored once |
+| Images | `Run.AddImage(r, ImageOptions)` (PNG/JPEG/GIF, SVG with `FallbackPNG`), `Run.AddFloatingImage(r, FloatOptions)` (position, wrap mode, distance, `LayoutInCell`), `Run.Images()`, `Image.Size/SetSize/AltText/Bytes/SVG/Floating/SetCrop`; identical images are stored once |
 | Hyperlinks | `Paragraph.AddHyperlink(url, opts)` (`http:`, `https:`, `mailto:`; others with `HyperlinkOptions.AllowAnyScheme`), `AddInternalLink(bookmark, opts)`, `Hyperlinks()`, `Hyperlink.AddRun/URL/Anchor/Text` |
 | Bookmarks | `Paragraph.AddBookmark(name)`, `Document.Bookmark(name)`, `Document.Bookmarks()` |
 | Styles | `Document.Styles()`, `Styles.ByID/All/AddParagraphStyle/AddCharacterStyle/AddTableStyle/EnsureBuiltin/DocDefaultsFont`, `Style.Format()/Font()/SetBasedOn/SetNext` |
@@ -144,7 +144,7 @@ docx-go has no layout engine; LibreOffice converts its output to PDF. [`examples
 | Document settings | `EvenAndOddHeaders`, `DefaultTabStop` |
 | Unknown-content preservation | Unmodelled elements are kept on round-trip: same names, attributes, child order and text (namespace prefixes may be re-canonicalised) |
 
-**Not yet supported**: anchored (floating) and SVG images (anchored images in existing documents are kept unchanged), comments, tracked changes, bookmarks spanning paragraphs, resolving the full style inheritance chain.
+**Not yet supported**: editing the position or wrapping of an existing floating image, custom wrap polygons, comments, tracked changes, bookmarks spanning paragraphs, resolving the full style inheritance chain.
 
 ---
 

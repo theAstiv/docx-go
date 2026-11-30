@@ -50,9 +50,16 @@ type ImageOptions struct {
 	AltText string
 	// Title is an optional tooltip-style title.
 	Title string
+	// FallbackPNG is required when the image is SVG: a PNG rendering of it,
+	// which is what Word before 2016, LibreOffice and Google Docs show
+	// (Word 2016 and later show the SVG). The standard library cannot
+	// render SVG, so it must come from the caller. It is ignored for other
+	// formats.
+	FallbackPNG []byte
 }
 
-// Image is a proxy for an inline picture (w:drawing/wp:inline).
+// Image is a proxy for a picture: an inline one (w:drawing/wp:inline) or a
+// floating one (w:drawing/wp:anchor).
 type Image struct {
 	d  *wml.CT_Drawing
 	st *story
@@ -61,11 +68,28 @@ type Image struct {
 // AddImage reads an image from r, stores it in the package and appends an
 // inline picture of it to the run.
 //
-// PNG, JPEG and GIF are supported. SVG is not yet: Word needs a PNG fallback
-// next to it, so SVG input returns ErrUnsupportedImage. Identical image bytes
-// are stored once however many times they are added, and in headers and
-// footers the image relationship lives on the header or footer part.
+// PNG, JPEG and GIF are supported, and SVG with ImageOptions.FallbackPNG
+// (without it, SVG input returns ErrUnsupportedImage). An SVG's size comes
+// from its width and height, else its viewBox (in pixels at 96 DPI), else
+// the fallback's pixel size. Identical image bytes are stored once however
+// many times they are added, and in headers and footers the image
+// relationship lives on the header or footer part.
 func (r *Run) AddImage(rd io.Reader, opts ImageOptions) (*Image, error) {
+	data, err := readImage(rd, opts)
+	if err != nil {
+		return nil, err
+	}
+	spec, err := storePicture(r.st.pkg, r.st.src, data, opts, r.st.allocDocPr)
+	if err != nil {
+		return nil, err
+	}
+	d := wml.NewInlinePicture(spec)
+	r.r.Children = append(r.r.Children, d)
+	return &Image{d: d, st: r.st}, nil
+}
+
+// readImage checks the requested size and reads the image data.
+func readImage(rd io.Reader, opts ImageOptions) ([]byte, error) {
 	if opts.Width < 0 || opts.Height < 0 {
 		return nil, fmt.Errorf("%w: %d x %d EMU", ErrInvalidImageSize, opts.Width, opts.Height)
 	}
@@ -73,51 +97,62 @@ func (r *Run) AddImage(rd io.Reader, opts ImageOptions) (*Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("docx: read image: %w", err)
 	}
-	d, err := newPicture(r.st.pkg, r.st.src, data, opts, func() int64 {
-		id := r.st.nextDocPrID()
-		r.st.noteDocPr(id)
-		return id
-	})
-	if err != nil {
-		return nil, err
-	}
-	r.r.Children = append(r.r.Children, d)
-	return &Image{d: d, st: r.st}, nil
+	return data, nil
+}
+
+// allocDocPr returns a fresh document-wide wp:docPr id and records it.
+func (s *story) allocDocPr() int64 {
+	id := s.nextDocPrID()
+	s.noteDocPr(id)
+	return id
 }
 
 // newPicture validates and sizes image data, stores it in pkg with a
 // relationship from the part at src, and builds the inline picture. docPrID
 // is called once the image is stored, for the drawing's wp:docPr id. It is
-// shared by Run.AddImage and template image values.
+// used by template image values.
 func newPicture(pkg *parts.Package, src string, data []byte, opts ImageOptions, docPrID func() int64) (*wml.CT_Drawing, error) {
+	spec, err := storePicture(pkg, src, data, opts, docPrID)
+	if err != nil {
+		return nil, err
+	}
+	return wml.NewInlinePicture(spec), nil
+}
+
+// storePicture validates and sizes image data, stores it in pkg with a
+// relationship from the part at src (an SVG with its PNG fallback), and
+// returns the picture's description. docPrID is called once the image is
+// stored. It is shared by AddImage, AddFloatingImage and template image
+// values.
+func storePicture(pkg *parts.Package, src string, data []byte, opts ImageOptions, docPrID func() int64) (wml.InlinePictureSpec, error) {
+	var spec wml.InlinePictureSpec
 	if opts.Width < 0 || opts.Height < 0 {
-		return nil, fmt.Errorf("%w: %d x %d EMU", ErrInvalidImageSize, opts.Width, opts.Height)
+		return spec, fmt.Errorf("%w: %d x %d EMU", ErrInvalidImageSize, opts.Width, opts.Height)
 	}
 	if len(data) > maxImageBytes {
-		return nil, fmt.Errorf("%w: more than %d bytes", ErrImageTooLarge, maxImageBytes)
+		return spec, fmt.Errorf("%w: more than %d bytes", ErrImageTooLarge, maxImageBytes)
 	}
 	if looksLikeSVG(data) {
-		return nil, fmt.Errorf("%w: SVG is not supported yet; convert it to PNG first", ErrUnsupportedImage)
+		return storeSVG(pkg, src, data, opts, docPrID)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnsupportedImage, err)
+		return spec, fmt.Errorf("%w: %w", ErrUnsupportedImage, err)
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 {
-		return nil, fmt.Errorf("%w: %d x %d pixels", ErrUnsupportedImage, cfg.Width, cfg.Height)
+		return spec, fmt.Errorf("%w: %d x %d pixels", ErrUnsupportedImage, cfg.Width, cfg.Height)
 	}
 
-	cx, cy, err := displaySize(int64(cfg.Width), int64(cfg.Height), opts)
+	cx, cy, err := displaySize(int64(cfg.Width)*emuPerPixel, int64(cfg.Height)*emuPerPixel, opts)
 	if err != nil {
-		return nil, err
+		return spec, err
 	}
 
 	relID, fileName, err := pkg.AddImage(src, data, format)
 	if err != nil {
-		return nil, fmt.Errorf("docx: add image: %w", err)
+		return spec, fmt.Errorf("docx: add image: %w", err)
 	}
-
-	return wml.NewInlinePicture(wml.InlinePictureSpec{
+	return wml.InlinePictureSpec{
 		RID:      relID,
 		FileName: fileName,
 		CX:       cx,
@@ -125,20 +160,83 @@ func newPicture(pkg *parts.Package, src string, data []byte, opts ImageOptions, 
 		DocPrID:  docPrID(),
 		AltText:  opts.AltText,
 		Title:    opts.Title,
-	}), nil
+		SVGRID:   "",
+	}, nil
 }
 
-// displaySize resolves the displayed size in EMU from the pixel size and the
-// options.
-func displaySize(pxW, pxH int64, opts ImageOptions) (cx, cy int64, err error) {
+// storeSVG stores an SVG image and its PNG fallback (C11): the picture's
+// a:blip embeds the PNG, and an asvg:svgBlip extension embeds the SVG.
+func storeSVG(pkg *parts.Package, src string, data []byte, opts ImageOptions, docPrID func() int64) (wml.InlinePictureSpec, error) {
+	var spec wml.InlinePictureSpec
+	if len(opts.FallbackPNG) == 0 {
+		return spec, fmt.Errorf("%w: SVG needs a PNG rendering in ImageOptions.FallbackPNG", ErrUnsupportedImage)
+	}
+	if len(opts.FallbackPNG) > maxImageBytes {
+		return spec, fmt.Errorf("%w: FallbackPNG has more than %d bytes", ErrImageTooLarge, maxImageBytes)
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(opts.FallbackPNG))
+	if err != nil || format != "png" {
+		return spec, fmt.Errorf("%w: ImageOptions.FallbackPNG is not a PNG image", ErrUnsupportedImage)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return spec, fmt.Errorf("%w: FallbackPNG is %d x %d pixels", ErrUnsupportedImage, cfg.Width, cfg.Height)
+	}
+	natW, natH, ok, err := svgSize(data)
+	if err != nil {
+		return spec, err
+	}
+	if !ok {
+		natW, natH = int64(cfg.Width)*emuPerPixel, int64(cfg.Height)*emuPerPixel
+	}
+	cx, cy, err := displaySize(natW, natH, opts)
+	if err != nil {
+		return spec, err
+	}
+
+	svgRID, fileName, err := pkg.AddImage(src, data, "svg")
+	if err != nil {
+		return spec, fmt.Errorf("docx: add image: %w", err)
+	}
+	pngRID, _, err := pkg.AddImage(src, opts.FallbackPNG, "png")
+	if err != nil {
+		return spec, fmt.Errorf("docx: add image: %w", err)
+	}
+	return wml.InlinePictureSpec{
+		RID:      pngRID,
+		FileName: fileName,
+		CX:       cx,
+		CY:       cy,
+		DocPrID:  docPrID(),
+		AltText:  opts.AltText,
+		Title:    opts.Title,
+		SVGRID:   svgRID,
+	}, nil
+}
+
+// svgSize returns an SVG's natural size in EMU; ok is false when the SVG
+// does not state one.
+func svgSize(data []byte) (w, h int64, ok bool, err error) {
+	pw, ph, ok, err := parts.SVGSize(data)
+	if err != nil {
+		return 0, 0, false, fmt.Errorf("%w: %w", ErrUnsupportedImage, err)
+	}
+	if !ok {
+		return 0, 0, false, nil
+	}
+	return round64(pw * emuPerPixel), round64(ph * emuPerPixel), true, nil
+}
+
+// displaySize resolves the displayed size in EMU from the image's natural
+// size in EMU and the options.
+func displaySize(natW, natH int64, opts ImageOptions) (cx, cy int64, err error) {
 	w, h := int64(opts.Width), int64(opts.Height)
 	switch {
 	case w == 0 && h == 0:
-		w, h = pxW*emuPerPixel, pxH*emuPerPixel
+		w, h = natW, natH
 	case h == 0:
-		h = scaleRound(w, pxH, pxW)
+		h = scaleRound(w, natH, natW)
 	case w == 0:
-		w = scaleRound(h, pxW, pxH)
+		w = scaleRound(h, natW, natH)
 	}
 	if w <= 0 || h <= 0 || w > maxExtent || h > maxExtent {
 		return 0, 0, fmt.Errorf("%w: %d x %d EMU", ErrInvalidImageSize, w, h)
@@ -172,11 +270,13 @@ func looksLikeSVG(data []byte) bool {
 		(bytes.HasPrefix(head, []byte("<?xml")) && bytes.Contains(head, []byte("<svg")))
 }
 
-// Images iterates over the inline pictures in the run.
+// Images iterates over the pictures in the run: inline drawings, and
+// floating ones (Image.Floating) that hold a picture. Floating text boxes
+// and shapes are not pictures and are skipped.
 func (r *Run) Images() iter.Seq[*Image] {
 	return func(yield func(*Image) bool) {
 		for _, c := range r.r.Children {
-			if d, ok := c.(*wml.CT_Drawing); ok && d.IsInline() {
+			if d, ok := c.(*wml.CT_Drawing); ok && (d.IsInline() || (d.IsAnchor() && d.Picture() != nil)) {
 				if !yield(&Image{d: d, st: r.st}) {
 					return
 				}

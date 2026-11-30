@@ -47,6 +47,7 @@ func TestGenerateValidationDocs(t *testing.T) {
 	write("gen-structure.docx", structureDoc(t))
 	write("gen-template.docx", templateDoc(t))
 	write("gen-notes.docx", notesValidationDoc(t))
+	write("gen-floating.docx", floatingDoc(t))
 }
 
 // notesValidationDoc has footnotes and endnotes (P3c.14): in the body and a
@@ -89,6 +90,88 @@ func notesValidationDoc(t *testing.T) *docx.Document {
 	if _, err := template.Execute(d, map[string]any{"source": "the annual report", "ok": true}, template.Options{}); err != nil {
 		t.Fatal(err)
 	}
+	return d
+}
+
+// floatingDoc places floating pictures with every wrap mode in the body,
+// floating pictures in a table cell and in a header, a cropped picture, and
+// an SVG picture with its PNG fallback, inline and floating.
+func floatingDoc(t *testing.T) *docx.Document {
+	t.Helper()
+	d := docx.New()
+	d.Styles().EnsureBuiltin(docx.StyleTableGrid)
+	b := d.Body()
+	lorem := "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. " +
+		"Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat."
+	add := func(r *docx.Run, data []byte, opts docx.FloatOptions) {
+		t.Helper()
+		if _, err := r.AddFloatingImage(bytes.NewReader(data), opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	size := docx.ImageOptions{Width: docx.Inches(1).EMU(), AltText: "floating picture"}
+	for _, c := range []struct {
+		label string
+		opts  docx.FloatOptions
+	}{
+		{"Square, left of the column", docx.FloatOptions{ImageOptions: size, Wrap: docx.WrapSquare}},
+		{"Tight, right-aligned in the margin", docx.FloatOptions{ImageOptions: size, Wrap: docx.WrapTight,
+			H: docx.Position{RelativeTo: docx.RelativeToMargin, Align: docx.FloatAlignRight}}},
+		{"Top and bottom, centred on the page", docx.FloatOptions{ImageOptions: size, Wrap: docx.WrapTopAndBottom,
+			H: docx.Position{RelativeTo: docx.RelativeToPage, Align: docx.FloatAlignCenter}}},
+		{"None, 2 inches in and half an inch down", docx.FloatOptions{ImageOptions: size, Wrap: docx.WrapNone,
+			H: docx.Position{Offset: docx.Inches(2).EMU()}, V: docx.Position{Offset: docx.Inches(0.5).EMU()}}},
+		{"Behind the text, with distances", docx.FloatOptions{ImageOptions: size, Wrap: docx.WrapBehindText,
+			Distance: &docx.WrapDistance{Top: 91440, Bottom: 91440, Left: 91440, Right: 91440}}},
+		{"In front of the text, at the bottom of the margin", docx.FloatOptions{ImageOptions: size, Wrap: docx.WrapInFront,
+			V: docx.Position{RelativeTo: docx.RelativeToMargin, Align: docx.FloatAlignBottom}, AllowOverlap: docx.Off()}},
+	} {
+		b.AddParagraph().AddRun(c.label).Font().SetBold(docx.On())
+		p := b.AddParagraph()
+		add(p.AddRun(""), pngBytes(t, 60, 40, 0x30), c.opts)
+		p.AddRun(lorem + " " + lorem)
+	}
+
+	tbl := b.AddTable(1, 2, docx.TableOptions{Style: "TableGrid", ColWidth: []docx.Twip{4000, 4000}})
+	for row := range tbl.Rows() {
+		i := 0
+		for cell := range row.Cells() {
+			p := cell.SetText("")
+			add(p.AddRun(""), pngBytes(t, 30, 30, 0x90), docx.FloatOptions{
+				ImageOptions: docx.ImageOptions{Width: docx.Inches(0.5).EMU(), AltText: "cell picture"},
+				LayoutInCell: []*bool{docx.On(), docx.Off()}[i],
+			})
+			p.AddRun(lorem)
+			i++
+		}
+	}
+
+	h := d.LastSection().SetHeader(docx.HeaderDefault)
+	hp := h.SetText("Header with a floating logo")
+	add(hp.AddRun(""), pngBytes(t, 40, 20, 0x10), docx.FloatOptions{
+		ImageOptions: docx.ImageOptions{Width: docx.Inches(0.75).EMU(), AltText: "header logo"},
+		H:            docx.Position{RelativeTo: docx.RelativeToMargin, Align: docx.FloatAlignRight},
+		V:            docx.Position{RelativeTo: docx.RelativeToPage, Offset: docx.Inches(0.3).EMU()},
+		Wrap:         docx.WrapNone,
+	})
+
+	b.AddParagraph().AddRun("Cropped: 20% off the left, 10% off the bottom")
+	img, err := b.AddParagraph().AddRun("").AddImage(bytes.NewReader(pngBytes(t, 80, 40, 0x60)), docx.ImageOptions{AltText: "cropped"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img.SetCrop(docx.Crop{Left: docx.PercentThousandths(20), Bottom: docx.PercentThousandths(10)})
+
+	svg := docx.ImageOptions{AltText: "SVG badge (PNG fallback in older viewers)", FallbackPNG: badgePNG(t)}
+	b.AddParagraph().AddRun("SVG, inline:")
+	if _, err := b.AddParagraph().AddRun("").AddImage(bytes.NewReader(badgeSVG(t)), svg); err != nil {
+		t.Fatal(err)
+	}
+	b.AddParagraph().AddRun("SVG, floating right with square wrapping:")
+	p := b.AddParagraph()
+	add(p.AddRun(""), badgeSVG(t), docx.FloatOptions{ImageOptions: svg,
+		H: docx.Position{RelativeTo: docx.RelativeToColumn, Align: docx.FloatAlignRight}})
+	p.AddRun(lorem)
 	return d
 }
 

@@ -240,6 +240,35 @@ func (d *CT_Drawing) EmbedRID() string {
 	return d.Picture().EmbedRID()
 }
 
+// SVGEmbedRID returns the relationship ID of the picture's SVG image (the
+// asvg:svgBlip extension of its a:blip), or "" when it has none.
+func (d *CT_Drawing) SVGEmbedRID() string {
+	pic := d.Picture()
+	if pic == nil || pic.BlipFill == nil || pic.BlipFill.Blip == nil {
+		return ""
+	}
+	for _, lst := range pic.BlipFill.Blip.Children {
+		if lst.QName != ns.Qn("a:extLst") {
+			continue
+		}
+		for _, ext := range rawKids(lst) {
+			if ext.QName != ns.Qn("a:ext") || attrLocal(ext.Attrs, "uri") != SVGBlipExtURI {
+				continue
+			}
+			for _, k := range rawKids(ext) {
+				if k.QName == ns.Qn("asvg:svgBlip") {
+					for _, a := range k.Attrs {
+						if a.Name == ns.Qn("r:embed") {
+							return a.Value
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // Crop returns the picture's crop: the share cut from the left, top, right
 // and bottom edges, in thousandths of a percent. It is all zeros for an
 // uncropped picture or a drawing that is not a modelled picture.

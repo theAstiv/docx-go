@@ -67,6 +67,28 @@ func TestRaw_ContentControlAndTextBox(t *testing.T) {
 	}
 }
 
+// A text box in a typed floating drawing (w:drawing/wp:anchor directly in
+// the run) is found and filled, and Placeholders reports its tag.
+func TestRaw_TextBoxInTypedAnchor(t *testing.T) {
+	src := `<w:p><w:r><w:drawing><wp:anchor relativeHeight="1"><wp:simplePos x="0" y="0"/><wp:docPr id="1" name="t"/>` +
+		`<a:graphic><a:graphicData uri="x"><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>{{title}}</w:t></w:r></w:p>` +
+		`</w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`
+	b, stories := story(t, src)
+	d, ok := b.Children[0].(*wml.CT_P).Children[0].(*wml.CT_R).Children[0].(*wml.CT_Drawing)
+	if !ok || !d.IsAnchor() {
+		t.Fatal("the anchor is not typed")
+	}
+	if ph, _, err := Placeholders(stories); err != nil || len(ph) != 1 || ph[0].Path != "title" {
+		t.Errorf("Placeholders = %+v, %v", ph, err)
+	}
+	if _, err := Execute(stories, map[string]any{"title": "Floating title"}, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if out := bodyXML(t, b); !strings.Contains(out, ">Floating title<") || strings.Contains(out, "{{") {
+		t.Errorf("text box in the anchor not filled:\n%s", out)
+	}
+}
+
 func TestRaw_LoopScope(t *testing.T) {
 	b, stories := story(t, `<w:p><w:r><w:t>{{#each items}}</w:t></w:r></w:p>`+
 		`<w:sdt><w:sdtContent><w:p><w:r><w:t>{{.name}}</w:t></w:r></w:p></w:sdtContent></w:sdt>`+

@@ -110,6 +110,34 @@ func TestImage_Body(t *testing.T) {
 	}
 }
 
+// An SVG image value needs its PNG fallback; with it, the picture keeps
+// both images.
+func TestImage_SVG(t *testing.T) {
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"/>`)
+	fallback := pngBytes(t, 40, 20, color.Black)
+
+	doc := docx.New()
+	doc.Body().AddParagraph().AddRun("{{image logo}}")
+	issues, err := template.Execute(doc, map[string]any{"logo": template.Image{Data: svg, AltText: "logo"}}, template.Options{})
+	if err == nil || !strings.Contains(err.Error(), "FallbackPNG") {
+		t.Fatalf("SVG without fallback: issues %v, err %v", issues, err)
+	}
+
+	doc = docx.New()
+	doc.Body().AddParagraph().AddRun("{{image logo}}")
+	mustExecute(t, doc, map[string]any{"logo": template.Image{Data: svg, AltText: "logo", FallbackPNG: fallback}})
+	imgs := images(reopen(t, doc))
+	if len(imgs) != 1 {
+		t.Fatalf("%d images", len(imgs))
+	}
+	if got, ok := imgs[0].SVG(); !ok || !bytes.Equal(got, svg) {
+		t.Error("SVG not kept")
+	}
+	if got, err := imgs[0].Bytes(); err != nil || !bytes.Equal(got, fallback) {
+		t.Errorf("fallback: %v", err)
+	}
+}
+
 // An image in a header gets its relationship on the header part.
 func TestImage_Header(t *testing.T) {
 	doc := docx.New()

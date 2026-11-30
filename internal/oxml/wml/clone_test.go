@@ -166,6 +166,33 @@ func TestCloneWith_Fixups(t *testing.T) {
 	}
 }
 
+// A floating picture copied by {{#each}} gets a fresh wp:docPr id and loses
+// its wp14 drawing ids, like an inline one; the typed anchor survives.
+func TestCloneWith_AnchorGetsFreshIDs(t *testing.T) {
+	src := `<w:p><w:r><w:drawing><wp:anchor xmlns:wp="` + ns.WP + `" xmlns:wp14="` + ns.WP14 + `" relativeHeight="5" wp14:anchorId="0A0B0C0D" wp14:editId="01020304">` +
+		`<wp:simplePos x="0" y="0"/><wp:extent cx="1" cy="1"/><wp:wrapNone/><wp:docPr id="7" name="Picture 7"/></wp:anchor></w:drawing></w:r></w:p>`
+	p, ok := bodyChildren(t, src)[0].(*wml.CT_P)
+	if !ok {
+		t.Fatal("not a paragraph")
+	}
+	ids := (&wml.IDScan{DocPr: []int64{7}}).DocPrAllocator()
+	cp, err := wml.CloneWith(p, &wml.CloneFixup{StripParaIDs: true, NextDocPrID: ids})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(marshalOne(t, cp))
+	if !strings.Contains(out, `id="8"`) || strings.Contains(out, `id="7"`) {
+		t.Errorf("anchor docPr not renumbered:\n%s", out)
+	}
+	if strings.Contains(out, "anchorId") || strings.Contains(out, "editId") {
+		t.Errorf("wp14 drawing ids copied:\n%s", out)
+	}
+	d, ok := cp.Children[0].(*wml.CT_R).Children[0].(*wml.CT_Drawing)
+	if !ok || !d.IsAnchor() || d.Anchor.WrapKind() != "wrapNone" {
+		t.Errorf("copy lost the typed anchor: %+v", d)
+	}
+}
+
 func TestClone_NilPointer(t *testing.T) {
 	var p *wml.CT_P
 	if _, err := wml.Clone(p); err == nil {

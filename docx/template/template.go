@@ -54,10 +54,12 @@ var (
 )
 
 // Image is a data value for an {{image path}} tag: the picture is placed
-// inline where the tag is, in the tag's run. Data is PNG, JPEG or GIF.
-// Width and Height follow docx.ImageOptions: both zero shows the image at
-// its pixel size at 96 DPI, and one zero follows from the aspect ratio.
-// AltText is required; it is what screen readers read out.
+// inline where the tag is, in the tag's run. Data is PNG, JPEG or GIF, or
+// SVG with FallbackPNG. Width and Height follow docx.ImageOptions: both zero
+// shows the image at its natural size (pixels at 96 DPI), and one zero
+// follows from the aspect ratio. AltText is required; it is what screen
+// readers read out. Template images are always inline; float a picture by
+// adding it with docx.Run.AddFloatingImage after Execute.
 //
 // An Image (or *Image) can sit anywhere in the data, including in a list
 // that {{#each}} repeats. Use it only with {{image}}: a value tag holding an
@@ -68,6 +70,9 @@ type Image struct {
 	AltText       string
 	// Title is an optional tooltip-style title.
 	Title string
+	// FallbackPNG is required when Data is SVG: see
+	// docx.ImageOptions.FallbackPNG.
+	FallbackPNG []byte
 }
 
 // Rich is a data value for a value tag that writes formatted text: runs
@@ -128,7 +133,10 @@ func richValue(r Rich) itemplate.RichValue {
 }
 
 func imageValue(i Image) itemplate.ImageValue {
-	return itemplate.ImageValue{Data: i.Data, Width: int64(i.Width), Height: int64(i.Height), AltText: i.AltText, Title: i.Title}
+	return itemplate.ImageValue{
+		Data: i.Data, Width: int64(i.Width), Height: int64(i.Height),
+		AltText: i.AltText, Title: i.Title, FallbackPNG: i.FallbackPNG,
+	}
 }
 
 // Formatter transforms a value in a tag's pipe. {{total | money "EUR"}}

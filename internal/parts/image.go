@@ -19,6 +19,7 @@ var imageContentTypes = map[string]string{
 	"jpeg": "image/jpeg",
 	"jpg":  "image/jpeg",
 	"gif":  "image/gif",
+	"svg":  "image/svg+xml",
 }
 
 // ImageContentType returns the MIME type for an image extension (without the

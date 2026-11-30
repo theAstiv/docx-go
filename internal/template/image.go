@@ -16,6 +16,8 @@ type ImageValue struct {
 	Width, Height int64
 	AltText       string
 	Title         string
+	// FallbackPNG is the PNG rendering of an SVG Data.
+	FallbackPNG []byte
 }
 
 // Hooks are the package operations the engine cannot do itself: it sees
