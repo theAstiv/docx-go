@@ -155,6 +155,21 @@ func TestCloneWith_StyleAndNumMap(t *testing.T) {
 	}
 }
 
+// A list definition cloned with a StyleMap names the renamed numbering
+// styles in w:styleLink and w:numStyleLink, and level paragraph styles.
+func TestCloneWith_StyleMapListLinks(t *testing.T) {
+	a := new(wml.CT_AbstractNum)
+	decodeInto(t, a, `<w:abstractNum `+wNS+` w:abstractNumId="1"><w:styleLink w:val="L"/><w:numStyleLink w:val="M"/>`+
+		`<w:lvl w:ilvl="0"><w:pStyle w:val="H1"/></w:lvl></w:abstractNum>`)
+	cp, err := wml.CloneWith(a, &wml.CloneFixup{StyleMap: map[string]string{"L": "L_2", "M": "M_2", "H1": "H1_2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cp.StyleLink() != "L_2" || cp.NumStyleLink() != "M_2" || cp.LvlStyles()[0] != "H1_2" {
+		t.Errorf("styleLink %q, numStyleLink %q, level styles %v", cp.StyleLink(), cp.NumStyleLink(), cp.LvlStyles())
+	}
+}
+
 func TestCloneWith_Prefixes(t *testing.T) {
 	src := `<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps w14"><w:t>new</w:t></mc:Choice>` +
 		`<mc:Fallback><w:t>old</w:t></mc:Fallback></mc:AlternateContent></w:r>` +

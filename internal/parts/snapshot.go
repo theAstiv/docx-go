@@ -9,22 +9,33 @@ import (
 	"github.com/theAstiv/docx-go/internal/oxml/wml"
 )
 
-// Snapshot is a copy of what adding images, links and styles changes in a
-// package: the OPC parts, relationships and content types, the media index
-// and the styles. Taken by Package.Snapshot, put back by Package.Restore.
+// Snapshot is a copy of what adding images, links, styles and list
+// definitions changes in a package: the OPC parts, relationships and content
+// types, the media index, the styles, and the numbering part's lists of
+// definitions. Taken by Package.Snapshot, put back by Package.Restore.
 //
-// It does not cover the document, header, footer and note trees, the numbering
-// and settings parts, or the core properties: templating works on copies
-// of the trees and swaps them in only on success, and never edits the
-// others in place.
+// It does not cover the document, header, footer and note trees, the
+// settings part, edits inside an existing list definition, or the core
+// properties: templating works on copies of the trees and swaps them in only
+// on success, and never edits the others in place; a numbering copy
+// (NumberingPlan.Apply) only adds definitions.
 type Snapshot struct {
 	opc       *opc.Snapshot
 	styles    *stylesSnapshot // nil when the package has no styles part
+	numbering numberingSnapshot
 	imgByHash map[[sha256.Size]byte]string
 	// notes records which notes parts were parsed or created and whether
 	// they were marked for saving. Their trees are not copied: templating
 	// fills copies of them and swaps them in only on success.
 	notes [2]*notesState
+}
+
+// numberingSnapshot records the numbering part (nil when the package had
+// none), its path, and a shallow record of its definitions.
+type numberingSnapshot struct {
+	part  *NumberingPart
+	path  string
+	lists wml.NumberingLists
 }
 
 // stylesSnapshot records the styles tree so it can be put back in place:
@@ -43,8 +54,12 @@ func (p *Package) Snapshot() (*Snapshot, error) {
 	s := &Snapshot{
 		opc:       p.pkg.Snapshot(),
 		styles:    nil,
+		numbering: numberingSnapshot{part: p.NumPart, path: p.numPath, lists: wml.NumberingLists{}},
 		imgByHash: maps.Clone(p.imgByHash),
 		notes:     [2]*notesState{},
+	}
+	if p.NumPart != nil {
+		s.numbering.lists = p.NumPart.CT().Lists()
 	}
 	for i, st := range p.notes {
 		if st != nil {
@@ -89,6 +104,13 @@ func (p *Package) Restore(s *Snapshot) {
 	p.pkg.Restore(s.opc)
 	if s.styles != nil && p.StyPart != nil && p.StyPart.styles != nil {
 		s.styles.restore(p.StyPart.styles)
+	}
+	// A numbering part created since is dropped (its relationship and
+	// content type went with the OPC restore above); an existing one gets
+	// its lists of definitions back.
+	p.NumPart, p.numPath = s.numbering.part, s.numbering.path
+	if p.NumPart != nil {
+		p.NumPart.CT().SetLists(s.numbering.lists)
 	}
 	p.imgByHash = maps.Clone(s.imgByHash)
 	// A notes part created since is dropped with its relationship and
