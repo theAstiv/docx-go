@@ -27,6 +27,10 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 - Floating drawings (`wp:anchor`) are now read into a typed model instead of being kept as raw XML. Every floating drawing in the test corpus is written back unchanged, children in the order they were read; text boxes in floating drawings are still filled by templates and still count for id allocation.
 - Copies made by `{{#each}}` drop the `wp14:anchorId` and `wp14:editId` of the drawings they copy, as they drop paragraph ids: they must be unique when present, and Word assigns new ones.
 
+### Fixed
+
+- `New()` writes Word's default styles (Normal, Default Paragraph Font, Normal Table), with no formatting of their own. A document that never added a style had a styles part with no styles, which is valid but which LibreOffice 26.8 (Gotenberg 8.40) failed to convert, returning an error. Text looks the same as before.
+
 ## v0.5.2: v0.5.1 follow-ups
 
 Fixes for the defects found while fixing the v0.5.1 review findings. Templates written with Track Changes on now fill without duplicate revision ids, deleting a comment no longer leaves its entries in Word's newer comment parts, bookmark names compare as Word compares them, and saving keeps style attributes docx-go does not model. Both Word-facing fixes were checked in Word on files Word wrote. Stacked row ranges in templates are up to 20 times faster.

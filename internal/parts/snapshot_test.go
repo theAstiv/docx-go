@@ -76,7 +76,7 @@ func TestSnapshotRestore(t *testing.T) {
 func TestSnapshotRestore_StyleIdentity(t *testing.T) {
 	p := New()
 	kept := &wml.CT_Style{}
-	p.StyPart.Styles().Styles = append(p.StyPart.Styles().Styles, kept)
+	p.StyPart.Styles().Styles = []*wml.CT_Style{kept}
 	s, err := p.Snapshot()
 	if err != nil {
 		t.Fatal(err)
