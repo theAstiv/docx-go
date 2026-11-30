@@ -30,8 +30,10 @@ func Clone[T Cloneable](el T) (T, error) {
 }
 
 // CloneFixup lists the changes a copy needs so it can sit in the same
-// document as its original. Word requires these identifiers to be unique,
-// and duplicates are a known cause of its "unreadable content" warning.
+// document as its original, or in another document. Word requires these
+// identifiers to be unique, and duplicates are a known cause of its
+// "unreadable content" warning; a copy moved to another package must also
+// refer to that package's relationships, styles and lists.
 //
 // The fix-ups run on the copy's token stream, so they reach typed and raw
 // content alike: paragraphs inside content controls and text boxes, and
@@ -56,11 +58,33 @@ type CloneFixup struct {
 	// stay paired.
 	Revisions func() *RevisionIDs
 
+	// The fields below move a copy into another package (clone_remap.go).
+	// Nil means no remapping.
+
+	// RelMap gives the relationship id to write in place of each one the
+	// copy refers to (every attribute in the relationships namespace, and
+	// VML's o:relid).
+	RelMap RelMapFunc
+	// StyleMap renames the style ids of w:pStyle, w:rStyle and w:tblStyle.
+	// Ids it does not hold are kept.
+	StyleMap map[string]string
+	// NumMap renumbers w:numId. Ids it does not hold are kept.
+	NumMap map[int64]int64
+	// Prefixes renames namespace prefixes named in markup-compatibility
+	// attribute values (mc:Choice/@Requires, mc:Ignorable, ...), for the
+	// source prefixes the target root declares under another name
+	// (MergeRootNamespaces). Element and attribute names need no renaming:
+	// they are namespace URIs here.
+	Prefixes map[string]string
+
 	// DroppedComments counts the comment anchors removed so far.
 	DroppedComments int
 	// NoteRefs counts footnote and endnote references copied so far; each
 	// copy shows the same note again, which callers may want to report.
 	NoteRefs int
+	// DroppedRels counts the relationship attributes removed because RelMap
+	// could not carry them over.
+	DroppedRels int
 
 	// revIDs and moveNames map the current copy's old revision ids and move
 	// names to their new ones.
@@ -172,7 +196,13 @@ func (fx *CloneFixup) apply(src []byte) ([]byte, error) {
 			if t.Name == ns.Qn("w:footnoteReference") || t.Name == ns.Qn("w:endnoteReference") {
 				fx.NoteRefs++
 			}
-			tok = fx.fixStart(t)
+			t = fx.fixStart(t)
+			if fx.remaps() {
+				if t, err = fx.remap(t); err != nil {
+					return nil, fmt.Errorf("fix-up: %w", err)
+				}
+			}
+			tok = t
 		case xml.EndElement:
 			if skip > 0 {
 				skip--

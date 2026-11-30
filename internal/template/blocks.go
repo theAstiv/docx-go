@@ -1417,8 +1417,13 @@ func copiesOf[T wml.Cloneable](en *engine, els []T, n int, open tag, loc Locatio
 		DropCommentAnchors: true,
 		NextDocPrID:        en.nextDocPr,
 		Revisions:          en.revisions,
+		RelMap:             nil,
+		StyleMap:           nil,
+		NumMap:             nil,
+		Prefixes:           nil,
 		DroppedComments:    0,
 		NoteRefs:           0,
+		DroppedRels:        0,
 	}
 	out := make([][]T, n)
 	out[0] = els
