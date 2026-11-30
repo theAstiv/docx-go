@@ -85,6 +85,31 @@ func FuzzCT_Inline(f *testing.F) {
 	})
 }
 
+// FuzzCT_Anchor checks that any wp:anchor that parses also round-trips.
+func FuzzCT_Anchor(f *testing.F) {
+	wp := `xmlns:wp="` + ns.WP + `"`
+	f.Add([]byte(wordAnchor))
+	f.Add([]byte(`<wp:anchor ` + wp + `><wp:extent cx="1" cy="1"/><wp:simplePos x="0" y="0"/></wp:anchor>`))
+	f.Add([]byte(`<wp:anchor ` + wp + `><wp:positionH relativeFrom="page"><wp:posOffset>+5</wp:posOffset></wp:positionH></wp:anchor>`))
+	f.Add([]byte(`<wp:anchor ` + wp + `><wp:unknown/><wp:wrapNone/><wp:wrapSquare/></wp:anchor>`))
+	f.Add([]byte(`<wp:anchor ` + wp + `/>`))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if !roundtrip.NamespaceWellFormed(data) {
+			return
+		}
+		dec, se, ok := startOf(data)
+		if !ok || se.Name != ns.Qn("wp:anchor") {
+			return
+		}
+		v := new(dml.CT_Anchor)
+		if err := v.UnmarshalXML(dec, se); err != nil {
+			return
+		}
+		roundtrip.Verify(t, v, ns.Qn("wp:anchor"))
+	})
+}
+
 // FuzzCT_Picture checks that any pic:pic that parses also round-trips.
 func FuzzCT_Picture(f *testing.F) {
 	pic := `xmlns:pic="` + ns.PIC + `" xmlns:a="` + ns.A + `" xmlns:r="` + ns.R + `"`

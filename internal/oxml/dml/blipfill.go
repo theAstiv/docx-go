@@ -3,6 +3,7 @@ package dml
 import (
 	"encoding/xml"
 	"fmt"
+	"strconv"
 
 	"github.com/theAstiv/docx-go/internal/oxml/ns"
 	"github.com/theAstiv/docx-go/internal/oxml/raw"
@@ -69,6 +70,66 @@ func (f *CT_BlipFillProperties) UnmarshalXML(d *xml.Decoder, start xml.StartElem
 			return nil
 		}
 	}
+}
+
+// SrcRect returns the crop (a:srcRect) as the share of the image cut from
+// each edge, in thousandths of a percent (100000 is the whole image; a
+// negative value adds space). ok is false when there is no a:srcRect.
+func (f *CT_BlipFillProperties) SrcRect() (l, t, r, b int64, ok bool) {
+	for _, re := range f.Rest {
+		if re.QName != ns.Qn("a:srcRect") {
+			continue
+		}
+		get := func(local string) int64 {
+			s, _ := attrStr(re.Attrs, "", local)
+			return attrInt64(s)
+		}
+		return get("l"), get("t"), get("r"), get("b"), true
+	}
+	return 0, 0, 0, 0, false
+}
+
+// SetSrcRect sets the crop. All zeros removes the a:srcRect; otherwise it
+// is written before the fill mode (a:stretch or a:tile), as the schema
+// orders it, with zero edges omitted.
+func (f *CT_BlipFillProperties) SetSrcRect(l, t, r, b int64) {
+	at := -1
+	for i, re := range f.Rest {
+		if re.QName == ns.Qn("a:srcRect") {
+			at = i
+			break
+		}
+	}
+	if l == 0 && t == 0 && r == 0 && b == 0 {
+		if at >= 0 {
+			f.Rest = append(f.Rest[:at], f.Rest[at+1:]...)
+		}
+		return
+	}
+	re := new(raw.RawElement)
+	re.QName = ns.Qn("a:srcRect")
+	for _, e := range []struct {
+		local string
+		v     int64
+	}{{"l", l}, {"t", t}, {"r", r}, {"b", b}} {
+		if e.v != 0 {
+			re.Attrs = append(re.Attrs, xml.Attr{Name: xml.Name{Local: e.local}, Value: strconv.FormatInt(e.v, 10)})
+		}
+	}
+	if at >= 0 {
+		// Keep any extension attributes of the existing element.
+		for _, a := range f.Rest[at].Attrs {
+			switch {
+			case a.Name.Space == "" && (a.Name.Local == "l" || a.Name.Local == "t" || a.Name.Local == "r" || a.Name.Local == "b"):
+			default:
+				re.Attrs = append(re.Attrs, a)
+			}
+		}
+		f.Rest[at] = re
+		return
+	}
+	// a:srcRect follows the blip and precedes the fill mode.
+	f.Rest = append([]*raw.RawElement{re}, f.Rest...)
 }
 
 func init() {

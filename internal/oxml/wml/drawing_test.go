@@ -72,29 +72,47 @@ func TestNewInlinePicture_SchemaRequiredAttributes(t *testing.T) {
 	}
 }
 
-func TestCT_Drawing_AnchorStaysRawAndDocPrIDFound(t *testing.T) {
+func TestCT_Drawing_AnchorTypedAndDocPrIDFound(t *testing.T) {
 	src := `<w:drawing xmlns:w="` + ns.W + `" xmlns:wp="` + ns.WP + `">` +
 		`<wp:anchor distT="0" simplePos="0"><wp:simplePos x="0" y="0"/>` +
 		`<wp:docPr id="12" name="Floating"/></wp:anchor></w:drawing>`
 	roundtrip.VerifyBytes[*wml.CT_Drawing](t, []byte(src), ns.Qn("w:drawing"))
+	if err := roundtrip.Fidelity(new(wml.CT_Drawing), []byte(src)); err != nil {
+		t.Fatal(err)
+	}
 
 	var d wml.CT_Drawing
 	if err := xml.Unmarshal([]byte(src), &d); err != nil {
 		t.Fatal(err)
 	}
-	if d.IsInline() {
-		t.Error("anchor must not be reported inline")
+	if d.IsInline() || !d.IsAnchor() {
+		t.Error("anchor must be typed as an anchor, not inline")
 	}
 	if id, ok := d.DocPrID(); !ok || id != 12 {
-		t.Errorf("DocPrID from raw anchor = %d, %v", id, ok)
+		t.Errorf("DocPrID from anchor = %d, %v", id, ok)
 	}
 	if _, _, ok := d.ExtentEMU(); ok {
-		t.Error("ExtentEMU should be unavailable for an anchor")
+		t.Error("ExtentEMU should be unavailable for an anchor without wp:extent")
 	}
-	d.SetExtentEMU(1, 2) // no-op, must not panic
-	d.SetAltText("x")    // no-op
-	if d.AltText() != "" {
-		t.Error("alt text on a raw anchor should stay empty")
+	d.SetAltText("x")
+	if d.AltText() != "x" {
+		t.Errorf("alt text on an anchor = %q", d.AltText())
+	}
+}
+
+func TestCT_Drawing_SecondFrameStaysRaw(t *testing.T) {
+	src := `<w:drawing xmlns:w="` + ns.W + `" xmlns:wp="` + ns.WP + `">` +
+		`<wp:anchor><wp:docPr id="1" name="a"/></wp:anchor>` +
+		`<wp:inline><wp:docPr id="2" name="b"/></wp:inline></w:drawing>`
+	if err := roundtrip.Fidelity(new(wml.CT_Drawing), []byte(src)); err != nil {
+		t.Fatal(err)
+	}
+	var d wml.CT_Drawing
+	if err := xml.Unmarshal([]byte(src), &d); err != nil {
+		t.Fatal(err)
+	}
+	if !d.IsAnchor() || d.IsInline() || len(d.Rest) != 1 {
+		t.Errorf("anchor %v inline %v rest %d", d.IsAnchor(), d.IsInline(), len(d.Rest))
 	}
 }
 

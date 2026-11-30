@@ -31,6 +31,9 @@ const (
 	WPG  = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"
 	W10  = "urn:schemas-microsoft-com:office:word"
 	VT   = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
+	// ASVG holds asvg:svgBlip, the SVG image of a picture whose a:blip
+	// embeds its PNG fallback (Office 2016 and later).
+	ASVG = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 
 	// Core document properties (docProps/core.xml, OPC part 2 §11).
 	CP       = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
@@ -65,6 +68,7 @@ var prefixTable = map[string]string{
 	WPG:    "wpg",
 	W10:    "w10",
 	VT:     "vt",
+	ASVG:   "asvg",
 
 	CP:       "cp",
 	DC:       "dc",

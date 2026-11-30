@@ -172,8 +172,8 @@ func (c *collector) inlines(children []wml.InlineElement, loc Location) {
 					for _, re := range r.Rest {
 						c.raw(re, loc)
 					}
-					if in := r.Inline; in != nil && in.Graphic != nil && in.Graphic.GraphicData != nil {
-						for _, re := range in.Graphic.GraphicData.Rest {
+					if g := r.Graphic(); g != nil && g.GraphicData != nil {
+						for _, re := range g.GraphicData.Rest {
 							c.raw(re, loc)
 						}
 					}

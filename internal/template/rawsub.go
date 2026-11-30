@@ -175,13 +175,13 @@ func paragraphToRaw(p *wml.CT_P) (*raw.RawElement, error) {
 }
 
 // fillDrawing fills the raw parts of a drawing that can hold a text box:
-// an anchored drawing (raw in Rest) or an inline shape's graphic data.
+// the graphic data of an inline or anchored shape, and any raw frame.
 func (en *engine) fillDrawing(d *wml.CT_Drawing, sc *scope, loc Location) {
 	for _, re := range d.Rest {
 		en.fillRaw(re, sc, loc)
 	}
-	if in := d.Inline; in != nil && in.Graphic != nil && in.Graphic.GraphicData != nil {
-		for _, re := range in.Graphic.GraphicData.Rest {
+	if g := d.Graphic(); g != nil && g.GraphicData != nil {
+		for _, re := range g.GraphicData.Rest {
 			en.fillRaw(re, sc, loc)
 		}
 	}
