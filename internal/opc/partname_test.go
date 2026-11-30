@@ -237,6 +237,47 @@ func TestRestore_KeepsBadRels(t *testing.T) {
 	saveNames(t, pkg)
 }
 
+// DeletePart removes the part's relationships, also a set that could not be
+// parsed and one whose source name differs in case, so Save writes no
+// relationships entry for a part that is gone. Restore brings them back.
+func TestDeletePart_RemovesRels(t *testing.T) {
+	const goodRels = `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="t" Target="a.xml"/></Relationships>`
+	for _, tc := range []struct {
+		name, relsName, relsData, del string
+	}{
+		{"malformed", "word/_rels/x.xml.rels", "not xml", "word/x.xml"},
+		{"malformed, case variant", "word/_rels/X.xml.rels", "not xml", "word/x.xml"},
+		{"well-formed, case variant", "word/_rels/X.xml.rels", goodRels, "word/x.xml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := zipList(t, contentTypesName, ctXML, "_rels/.rels", rootRel,
+				"word/x.xml", "<x/>", tc.relsName, tc.relsData)
+			pkg, err := OpenBytes(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := pkg.Snapshot()
+			pkg.DeletePart(tc.del)
+			if err := pkg.RelsErr(tc.del); err != nil {
+				t.Errorf("RelsErr = %v after DeletePart", err)
+			}
+			for _, n := range saveNames(t, pkg) {
+				if strings.EqualFold(n, tc.relsName) || strings.EqualFold(n, "word/x.xml") {
+					t.Errorf("saved %q after DeletePart(%q)", n, tc.del)
+				}
+			}
+			pkg.Restore(s)
+			found := false
+			for _, n := range saveNames(t, pkg) {
+				found = found || n == tc.relsName
+			}
+			if !found {
+				t.Errorf("%s not saved after Restore", tc.relsName)
+			}
+		})
+	}
+}
+
 func TestContentTypes_CaseInsensitive(t *testing.T) {
 	ct := &ContentTypes{}
 	ct.SetDefault("png", "image/png")

@@ -152,10 +152,23 @@ func (p *Package) SetPart(path string, data []byte) {
 	p.parts[path] = data
 }
 
-// DeletePart removes a part and its relationships.
+// DeletePart removes a part and its relationships, including a set that
+// could not be parsed (RelsErr). The relationships are matched by source
+// name ignoring ASCII case, as Rels matches them: a set left behind would
+// be saved as a relationships entry for a part that no longer exists.
 func (p *Package) DeletePart(path string) {
 	delete(p.parts, path)
-	delete(p.rels, path)
+	for src := range p.rels {
+		if strings.EqualFold(src, path) {
+			delete(p.rels, src)
+		}
+	}
+	for src, bad := range p.badRels {
+		if strings.EqualFold(src, path) {
+			delete(p.parts, bad.name)
+			delete(p.badRels, src)
+		}
+	}
 }
 
 // Rels returns the relationship set for a source part path.
