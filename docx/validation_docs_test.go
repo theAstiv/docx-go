@@ -48,6 +48,7 @@ func TestGenerateValidationDocs(t *testing.T) {
 	write("gen-template.docx", templateDoc(t))
 	write("gen-notes.docx", notesValidationDoc(t))
 	write("gen-floating.docx", floatingDoc(t))
+	write("gen-append.docx", appendValidationDoc(t))
 }
 
 // notesValidationDoc has footnotes and endnotes (P3c.14): in the body and a

@@ -356,6 +356,8 @@ func (c *Copier) ApplyStyles(pl *StylePlan, numMap map[int64]int64) error {
 		DropSectPr:         false,
 		NextDocPrID:        nil,
 		Revisions:          nil,
+		RenumberBookmarks:  false,
+		BookmarkNames:      nil,
 		RelMap:             nil,
 		StyleMap:           pl.Map,
 		NumMap:             numMap,

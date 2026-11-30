@@ -1418,6 +1418,8 @@ func copiesOf[T wml.Cloneable](en *engine, els []T, n int, open tag, loc Locatio
 		DropSectPr:         false,
 		NextDocPrID:        en.nextDocPr,
 		Revisions:          en.revisions,
+		RenumberBookmarks:  false,
+		BookmarkNames:      nil,
 		RelMap:             nil,
 		StyleMap:           nil,
 		NumMap:             nil,

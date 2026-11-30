@@ -69,11 +69,7 @@ func appendNumbered(t *testing.T, dst, src *Package) *NumberingPlan {
 	c := NewCopier(dst, src)
 	m := dst.MergeRootNamespaces(src)
 	srcBlocks := append([]wml.BlockElement(nil), src.DocPart.Body().Children...)
-	ids, err := wml.NumIDsInBlocks(srcBlocks)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pl := c.PlanNumbering(ids)
+	pl := c.PlanNumbering(numIDs(t, srcBlocks))
 	if err := pl.Apply(NumberingCopyOptions{StyleMap: nil, NextDocPrID: nil}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,26 +103,31 @@ func appendNumbered(t *testing.T, dst, src *Package) *NumberingPlan {
 	return pl
 }
 
+// numIDs returns the list ids (other than 0) blocks refer to, in typed and
+// raw content, in the order found.
+func numIDs(t *testing.T, blocks []wml.BlockElement) []int64 {
+	t.Helper()
+	var refs wml.StyleRefs
+	if err := refs.ScanBlocks(blocks); err != nil {
+		t.Fatal(err)
+	}
+	return refs.NumIDs
+}
+
 // checkNumbering checks that every numId in p's body names a num whose
 // abstractNum exists, that ids and nsids are unique, and that every picture
 // bullet a level names exists.
 func checkNumbering(t *testing.T, p *Package) {
 	t.Helper()
-	ids, err := wml.NumIDsInBlocks(p.DocPart.Body().Children)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ids := numIDs(t, p.DocPart.Body().Children)
 	if p.NumPart == nil {
-		if len(ids) > 0 && (len(ids) > 1 || ids[0] != 0) {
+		if len(ids) > 0 {
 			t.Errorf("content refers to numIds %v, but there is no numbering part", ids)
 		}
 		return
 	}
 	n := p.NumPart.CT()
 	for _, id := range ids {
-		if id == 0 {
-			continue
-		}
 		num := n.NumByID(id)
 		if num == nil {
 			t.Errorf("numId %d names no num", id)
@@ -188,12 +189,9 @@ func TestPlanNumbering_FreshIDs(t *testing.T) {
 			numXML("3", "5", "")+
 			numXML("7", "42", ""), // its abstractNum does not exist
 		"", 0, 1, 2, 7, 99)
-	ids, err := wml.NumIDsInBlocks(src.DocPart.Body().Children)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(ids, []int64{0, 1, 2, 7, 99}) {
-		t.Fatalf("NumIDsInBlocks = %v", ids)
+	ids := numIDs(t, src.DocPart.Body().Children)
+	if !slices.Equal(ids, []int64{1, 2, 7, 99}) {
+		t.Fatalf("numIDs = %v", ids)
 	}
 	pl := NewCopier(dst, src).PlanNumbering(ids)
 	want := map[int64]int64{0: 0, 1: 3, 2: 4, 7: 0, 99: 0}
@@ -431,10 +429,7 @@ func TestPlanNumbering_SelfAppend(t *testing.T) {
 	for _, name := range []string{"poi/NumberingWOverrides.docx", "poi/ComplexNumberedLists.docx", "poi/Numbering.docx"} {
 		t.Run(path.Base(name), func(t *testing.T) {
 			p := openFixture(t, name)
-			before, err := wml.NumIDsInBlocks(p.DocPart.Body().Children)
-			if err != nil {
-				t.Fatal(err)
-			}
+			before := numIDs(t, p.DocPart.Body().Children)
 			nBefore := len(p.NumPart.CT().Nums)
 			pl := appendNumbered(t, p, p)
 			for _, id := range before {
