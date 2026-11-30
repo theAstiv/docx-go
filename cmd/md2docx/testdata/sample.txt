@@ -1,0 +1,48 @@
+Sample report
+A paragraph with emphasis, strong, both, struck and inline code. A soft line break joins this line to the previous one.
+A hard line break starts this line.
+And an HTML break this one.
+Escapes *stay* literal & entities resolve: © ©.
+Lists
+First bullet
+Second bullet
+Nested bullet
+Nested number one
+Nested number two
+Third bullet
+Starts at three
+Four
+A second paragraph in item four.
+Five
+☒ Done task
+☐ Open task
+Code
+func main() {
+	fmt.Println("tab-indented")
+    // four spaces
+}
+indented code block
+Quotes
+A block quote with strong text.
+A nested quote.
+Table
+Left	Center	Right
+a	b	1
+c	d	22
+
+Second
+table
+Links and images
+See docx-go, https://example.com, www.example.org, someone@example.com, a relative link and the lists section.
+
+Remote image
+
+Heading three
+Heading four
+Heading five
+Heading six
+The end.
+--- warnings
+line 58: link to "other.md" skipped: only absolute http, https and mailto links are written
+line 64: image "https://example.com/logo.png" skipped: only local image files are added
+line 76: raw HTML block skipped

@@ -6,6 +6,17 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
 
+  # cmd/md2docx is a nested module with its own go.mod (goldmark). It
+  # requires a released library version, which is bumped by hand when
+  # md2docx needs a newer one, so Dependabot only updates goldmark here.
+  - package-ecosystem: gomod
+    directory: /cmd/md2docx
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "github.com/theAstiv/docx-go"
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

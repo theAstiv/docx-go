@@ -53,6 +53,23 @@ jobs:
           version: v2.15.0
           args: --timeout=5m
 
+      # cmd/md2docx is a module of its own (C12), which the runs above do not
+      # descend into. golangci-lint finds the root .golangci.yml from there.
+      - name: staticcheck (cmd/md2docx)
+        uses: dominikh/staticcheck-action@9716614d4101e79b4340dd97b10e54d68234e431 # v1.4.1
+        with:
+          version: "2026.2.2"
+          install-go: false
+          working-directory: cmd/md2docx
+          cache-key: md2docx
+
+      - name: golangci-lint (cmd/md2docx)
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          args: --timeout=5m
+          working-directory: cmd/md2docx
+
   # Known vulnerabilities in reachable code, including the Go standard
   # library. Not a required check: a new stdlib advisory should be fixed
   # promptly, but it must not block unrelated pull requests.
@@ -67,6 +84,36 @@ jobs:
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+      - name: govulncheck (cmd/md2docx)
+        working-directory: cmd/md2docx
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+  # cmd/md2docx is a nested module (it depends on goldmark; the library does
+  # not), so the root module's go vet and go test never reach it. Not a
+  # required check yet: add it to the ruleset once it has run on main.
+  md2docx:
+    strategy:
+      matrix:
+        go: ["1.23", "stable"]
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: cmd/md2docx
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: cmd/md2docx/go.sum
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: test (race)
+        run: go test -race -count=1 ./...
 
   test:
     strategy:
@@ -146,6 +193,15 @@ jobs:
       - name: Validate generated documents (must be schema-clean)
         run: bash scripts/validate-generated.sh
 
+      # A sample Markdown file converted by cmd/md2docx, with and without a
+      # Word-made reference document. docxlint fails on an empty file list,
+      # so a sample that was not written cannot pass.
+      - name: Validate md2docx output (must be schema-clean)
+        run: |
+          (cd cmd/md2docx && MD2DOCX_SAMPLE_DIR="${GITHUB_WORKSPACE}/tmp/md2docx" go test -count=1 -run TestWriteValidationSample .)
+          go build -o tmp/docxlint ./cmd/docxlint
+          tmp/docxlint tmp/md2docx/*.docx
+
   # LibreOffice must open (convert to PDF) both the re-saved fixtures and the
   # documents docx-go generates. Part of the Phase 3 exit gate (P3.G3); Word
   # and Google Docs remain manual checks.
@@ -186,9 +242,10 @@ jobs:
         run: |
           bash scripts/save-fixtures.sh
           bash scripts/generate-docs.sh
+          (cd cmd/md2docx && MD2DOCX_SAMPLE_DIR="${GITHUB_WORKSPACE}/tmp/md2docx" go test -count=1 -run TestWriteValidationSample .)
 
       - name: Convert to PDF with LibreOffice
-        run: bash scripts/libreoffice-smoke.sh testdata/golden/docx tmp/generated
+        run: bash scripts/libreoffice-smoke.sh testdata/golden/docx tmp/generated tmp/md2docx
 
       - name: Upload PDFs
         if: always()
