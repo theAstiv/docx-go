@@ -114,6 +114,10 @@ See [`examples/edit`](examples/edit).
 
 See [`examples/report`](examples/report) for a report that uses all of them.
 
+### PDF output
+
+docx-go has no layout engine; LibreOffice converts its output to PDF. [`examples/pdf`](examples/pdf) runs `soffice` (with a timeout and a profile per run) or posts the file to a [Gotenberg](https://gotenberg.dev) server, using only the standard library. [`docs/pdf.md`](docs/pdf.md) covers choosing between them, fonts, why a table of contents may not be updated, and image sizes.
+
 ### Core
 
 | Feature | API surface |
