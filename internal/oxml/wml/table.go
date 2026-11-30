@@ -1,6 +1,7 @@
 package wml
 
 import (
+	"bytes"
 	"encoding/xml"
 	"fmt"
 	"strconv"
@@ -83,6 +84,48 @@ func (r *RawTableCell) GridColumns() int64 {
 		return rawTcSpan(r.E)
 	}
 	return rawCellColumns(r.E)
+}
+
+// Cells returns typed copies of the w:tc elements inside r, in document
+// order, counted as GridColumns counts them (not looking inside a cell). The
+// copies are detached: changing one does not change the document. A w:tc
+// that does not decode is left out.
+func (r *RawTableCell) Cells() []*CT_Tc {
+	if r == nil || r.E == nil {
+		return nil
+	}
+	var out []*CT_Tc
+	var walk func(re *raw.RawElement)
+	walk = func(re *raw.RawElement) {
+		if re.QName == ns.Qn("w:tc") {
+			if tc, err := rawToTc(re); err == nil {
+				out = append(out, tc)
+			}
+			return
+		}
+		for _, k := range rawKids(re) {
+			walk(k)
+		}
+	}
+	walk(r.E)
+	return out
+}
+
+// rawToTc decodes a raw w:tc into a CT_Tc.
+func rawToTc(re *raw.RawElement) (*CT_Tc, error) {
+	var buf bytes.Buffer
+	enc := xml.NewEncoder(&buf)
+	if err := re.MarshalXML(enc, xml.StartElement{}); err != nil {
+		return nil, fmt.Errorf("wml: raw w:tc: %w", err)
+	}
+	if err := enc.Flush(); err != nil {
+		return nil, fmt.Errorf("wml: raw w:tc: %w", err)
+	}
+	tc := new(CT_Tc)
+	if err := xml.Unmarshal(buf.Bytes(), tc); err != nil {
+		return nil, fmt.Errorf("wml: raw w:tc: %w", err)
+	}
+	return tc, nil
 }
 
 // rawCellColumns sums the spans of the w:tc elements below re, not looking
