@@ -33,6 +33,12 @@ type IDScan struct {
 	// Refs holds every footnote, endnote and comment reference (Kind
 	// MarkFootnoteRef, MarkEndnoteRef or MarkCommentRef).
 	Refs []Mark
+	// Annotations holds every annotation id (comments, bookmarks, tracked
+	// changes). Only ScanAnnotations and ScanPart fill it.
+	Annotations []int64
+	// MoveNames holds the w:name of every move range start. Only
+	// ScanAnnotations and ScanPart fill it.
+	MoveNames []string
 }
 
 // Referenced reports whether the scan holds a reference of kind with id.
@@ -47,8 +53,9 @@ func (s *IDScan) Referenced(kind MarkKind, id int64) bool {
 
 // ScanPart adds the ids found in a part kept as bytes (footnotes, endnotes,
 // comments) to s, reading it as a token stream: wp:docPr ids, bookmarks,
-// data bindings and note references, wherever they are nested. The bytes
-// are not modelled, so bookmarks found here carry no typed element.
+// data bindings, note references, annotation ids and move names, wherever
+// they are nested. The bytes are not modelled, so bookmarks found here carry
+// no typed element.
 func ScanPart(data []byte, s *IDScan) error {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	for {
@@ -64,6 +71,7 @@ func ScanPart(data []byte, s *IDScan) error {
 			continue
 		}
 		scanStart(se.Name, se.Attr, s)
+		scanAnnotation(se.Name, se.Attr, s)
 	}
 }
 

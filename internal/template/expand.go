@@ -14,6 +14,10 @@ type engine struct {
 	issues []Issue
 	// nextDocPr hands out wp:docPr ids for drawings in {{#each}} copies.
 	nextDocPr func() int64
+	// revisions hands out annotation ids and move names for tracked
+	// changes in {{#each}} copies; nil in the structure check. The
+	// document is scanned for the ids in use on the first call.
+	revisions func() *wml.RevisionIDs
 	// err is an internal failure (an element that could not be copied);
 	// it aborts Execute.
 	err error

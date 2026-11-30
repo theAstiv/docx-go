@@ -38,6 +38,10 @@ type Options struct {
 	// footnotes, endnotes and comments), which drawings copied by
 	// {{#each}} must not reuse.
 	UsedDocPr []int64
+	// UsedAnnotations lists the annotation ids (w:id of comments,
+	// bookmarks and tracked changes) held outside the stories, which
+	// tracked changes copied by {{#each}} must not reuse.
+	UsedAnnotations []int64
 }
 
 // DefaultMaxCopies is the copy limit when Options.MaxCopies is 0.
@@ -100,6 +104,7 @@ func ExecuteAll(stories []Story, boundParts map[string][]byte, data map[string]a
 	}
 	scan.DocPr = append(scan.DocPr, opts.UsedDocPr...)
 	en.nextDocPr = scan.DocPrAllocator()
+	en.revisions = revisionAllocator(en, stories, opts.UsedAnnotations)
 
 	structural, err := checkStructure(stories, work, opts)
 	if err != nil {
@@ -195,6 +200,31 @@ func dedupe(issues []Issue) []Issue {
 		out = append(out, is)
 	}
 	return out
+}
+
+// revisionAllocator returns the engine's revisions function. Tracked
+// changes copied by {{#each}} need annotation ids unique across every
+// annotation in the document (comments and bookmarks too), so the first
+// call scans the stories as the template holds them (they stay untouched
+// until success; ids handed out since are the allocator's own) and adds
+// the ids held outside them. Templates without tracked changes in a loop
+// never pay for the scan.
+func revisionAllocator(en *engine, stories []Story, used []int64) func() *wml.RevisionIDs {
+	var rev *wml.RevisionIDs
+	return func() *wml.RevisionIDs {
+		if rev != nil {
+			return rev
+		}
+		scan := new(wml.IDScan)
+		for _, s := range stories {
+			if err := wml.ScanAnnotations(*s.Blocks, scan); err != nil && en.err == nil {
+				en.err = err
+			}
+		}
+		scan.Annotations = append(scan.Annotations, used...)
+		rev = wml.NewRevisionIDs(scan)
+		return rev
+	}
 }
 
 func cloneBlocks(blocks []wml.BlockElement) ([]wml.BlockElement, error) {

@@ -18,6 +18,11 @@ var UnparsedParts func(doc any) map[string][]byte
 // comments parts. Set by package docx in init.
 var NoteDocPr func(doc any) []int64
 
+// NoteAnnotations returns the annotation ids (comments, bookmarks, tracked
+// changes) held in doc's footnotes, endnotes and comments parts. Set by
+// package docx in init.
+var NoteAnnotations func(doc any) []int64
+
 // BoundParts returns the bytes of the parts data-bound content controls read
 // from (docProps/core.xml, customXml/item*.xml). Set by package docx in init.
 var BoundParts func(doc any) map[string][]byte

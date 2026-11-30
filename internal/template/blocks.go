@@ -1416,12 +1416,14 @@ func copiesOf[T wml.Cloneable](en *engine, els []T, n int, open tag, loc Locatio
 		DropBookmarks:      true,
 		DropCommentAnchors: true,
 		NextDocPrID:        en.nextDocPr,
+		Revisions:          en.revisions,
 		DroppedComments:    0,
 		NoteRefs:           0,
 	}
 	out := make([][]T, n)
 	out[0] = els
 	for k := 1; k < n; k++ {
+		fx.StartCopy() // each copy's tracked changes get ids of their own
 		cp := make([]T, len(els))
 		for i, el := range els {
 			c, err := wml.CloneWith(el, fx)

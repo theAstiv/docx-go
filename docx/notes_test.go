@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/theAstiv/docx-go/docx"
+	"github.com/theAstiv/docx-go/docx/template"
 )
 
 // Footnotes, endnotes and comments are kept as bytes. They still count for
@@ -114,6 +115,30 @@ func TestNotes_BookmarkNamesAreDocumentWide(t *testing.T) {
 	}
 	if hasElem(doc, "bookmarkStart", "7") {
 		t.Errorf("new bookmark reuses the footnote bookmark's id 7:\n%s", doc)
+	}
+}
+
+// Tracked changes copied by {{#each}} take annotation ids above the ones the
+// comments and footnotes hold (comments 5 and 6, footnote bookmark 7): with
+// only the body's id 4 in view, the copies would take 5 and 6.
+func TestNotes_TemplateRevisionIDsAreDocumentWide(t *testing.T) {
+	ins := `<w:ins w:id="4" w:author="a" w:date="2026-01-01T00:00:00Z"><w:r><w:t>{{.}}</w:t></w:r></w:ins>`
+	d := notesDoc(t, `<w:p><w:r><w:t>{{#each items}}</w:t></w:r></w:p>`+
+		`<w:p>`+ins+footnoteRef("1")+`</w:p>`+
+		`<w:p><w:r><w:t>{{/each}}</w:t></w:r></w:p>`)
+	if _, err := template.Execute(d, map[string]any{"items": []any{"a", "b", "c"}}, template.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	doc := string(savedParts(t, d)["word/document.xml"])
+	for _, id := range []string{"5", "6", "7"} {
+		if hasElem(doc, "ins", id) {
+			t.Errorf("a copied insertion reuses annotation id %s held in the notes:\n%s", id, doc)
+		}
+	}
+	for _, id := range []string{"4", "8", "9"} {
+		if !hasElem(doc, "ins", id) {
+			t.Errorf("no insertion with id %s:\n%s", id, doc)
+		}
 	}
 }
 
