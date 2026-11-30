@@ -108,6 +108,45 @@ func zipPart(t *testing.T, data []byte, name string) []byte {
 	return pkg.Part(name)
 }
 
+// An existing settings part gets its content back on restore, in the same
+// object.
+func TestSnapshotRestore_Settings(t *testing.T) {
+	p := New()
+	p.EnsureSettingsPart()
+	p = reopen(t, p)
+	ct := p.SetPart.CT()
+	before := saveBytes(t, p)
+	s, err := p.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	ct.SetEvenAndOddHeaders(&on)
+	p.EnsureFootnotesPart() // adds w:footnotePr to the settings
+	p.Restore(s)
+	if p.SetPart.CT() != ct {
+		t.Error("restore replaced the settings object")
+	}
+	if after := saveBytes(t, p); !bytes.Equal(after, before) {
+		t.Error("restored package differs")
+	}
+	ct.SetEvenAndOddHeaders(&on)
+	p.Restore(s)
+	if after := saveBytes(t, p); !bytes.Equal(after, before) {
+		t.Error("second restore differs")
+	}
+}
+
+func reopen(t *testing.T, p *Package) *Package {
+	t.Helper()
+	data := saveBytes(t, p)
+	q, err := Open(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
 // A notes part created after a snapshot goes away on restore, with its
 // relationship and content type.
 func TestSnapshotRestore_Notes(t *testing.T) {
@@ -122,9 +161,10 @@ func TestSnapshotRestore_Notes(t *testing.T) {
 	if p.NoteList(Endnotes) != nil {
 		t.Error("the endnotes part survived the restore")
 	}
-	// Settings are not covered by the snapshot (templating never creates
-	// notes); drop the part EnsureEndnotesPart made to compare the rest.
-	p.SetPart = nil
+	// The settings part EnsureEndnotesPart made goes too.
+	if p.SetPart != nil {
+		t.Error("the settings part survived the restore")
+	}
 	if after := saveBytes(t, p); !bytes.Equal(after, before) {
 		t.Error("restored package differs")
 	}

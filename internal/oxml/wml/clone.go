@@ -8,6 +8,7 @@ import (
 	"io"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/theAstiv/docx-go/internal/oxml/ns"
 )
@@ -48,6 +49,10 @@ type CloneFixup struct {
 	// DropCommentAnchors removes w:commentRangeStart, w:commentRangeEnd and
 	// w:commentReference; a comment cannot be anchored twice.
 	DropCommentAnchors bool
+	// DropSectPr removes every w:sectPr: copied content then flows into the
+	// section it is placed in, and its header and footer references go with
+	// the section breaks.
+	DropSectPr bool
 	// NextDocPrID, when set, gives every wp:docPr a fresh id.
 	NextDocPrID func() int64
 	// Revisions, when set, gives every tracked change a fresh annotation id
@@ -77,12 +82,21 @@ type CloneFixup struct {
 	// (MergeRootNamespaces). Element and attribute names need no renaming:
 	// they are namespace URIs here.
 	Prefixes map[string]string
+	// FootnoteMap and EndnoteMap renumber the w:id of w:footnoteReference
+	// and w:endnoteReference, for notes copied into another package under
+	// new ids. A reference whose id the map lacks is removed (and counted in
+	// DroppedNoteRefs): it would otherwise name some other note of the
+	// target. Nil leaves the references of that kind as they are.
+	FootnoteMap, EndnoteMap map[int64]int64
 
 	// DroppedComments counts the comment anchors removed so far.
 	DroppedComments int
 	// NoteRefs counts footnote and endnote references copied so far; each
 	// copy shows the same note again, which callers may want to report.
 	NoteRefs int
+	// DroppedNoteRefs counts the footnote and endnote references removed
+	// because FootnoteMap or EndnoteMap lacks their id.
+	DroppedNoteRefs int
 	// DroppedRels counts the relationship attributes removed because RelMap
 	// could not carry them over.
 	DroppedRels int
@@ -195,6 +209,12 @@ func (fx *CloneFixup) apply(src []byte) ([]byte, error) {
 				continue
 			}
 			if t.Name == ns.Qn("w:footnoteReference") || t.Name == ns.Qn("w:endnoteReference") {
+				var keep bool
+				if t, keep = fx.noteRef(t); !keep {
+					fx.DroppedNoteRefs++
+					skip++
+					continue
+				}
 				fx.NoteRefs++
 			}
 			t = fx.fixStart(t)
@@ -237,8 +257,38 @@ func (fx *CloneFixup) drops(name xml.Name) bool {
 			}
 			return true
 		}
+	case ns.Qn("w:sectPr"):
+		return fx.DropSectPr
 	}
 	return false
+}
+
+// noteRef renumbers a footnote or endnote reference through FootnoteMap or
+// EndnoteMap. It reports false when the reference is to be removed: the map
+// is set and lacks its id (or the id is not a number).
+func (fx *CloneFixup) noteRef(t xml.StartElement) (xml.StartElement, bool) {
+	m := fx.FootnoteMap
+	if t.Name.Local == "endnoteReference" {
+		m = fx.EndnoteMap
+	}
+	if m == nil {
+		return t, true
+	}
+	attrs := make([]xml.Attr, 0, len(t.Attr))
+	found := false
+	for _, a := range t.Attr {
+		if a.Name.Local == "id" && (a.Name.Space == ns.W || a.Name.Space == "") && !found {
+			old, err := strconv.ParseInt(strings.TrimSpace(a.Value), 10, 64)
+			id, ok := m[old]
+			if err != nil || !ok {
+				return t, false
+			}
+			a.Value, found = strconv.FormatInt(id, 10), true
+		}
+		attrs = append(attrs, a)
+	}
+	t.Attr = attrs
+	return t, found
 }
 
 // fixStart rewrites one start tag: namespace declarations go (the encoder

@@ -322,14 +322,18 @@ func (pl *NumberingPlan) Apply(opts NumberingCopyOptions) error {
 		StripParaIDs:       false,
 		DropBookmarks:      false,
 		DropCommentAnchors: false,
+		DropSectPr:         false,
 		NextDocPrID:        opts.NextDocPrID,
 		Revisions:          nil,
 		RelMap:             c.RelMap(c.src.numPath, c.dst.numPath),
 		StyleMap:           opts.StyleMap,
 		NumMap:             nil,
 		Prefixes:           prefixes,
+		FootnoteMap:        nil,
+		EndnoteMap:         nil,
 		DroppedComments:    0,
 		NoteRefs:           0,
+		DroppedNoteRefs:    0,
 		DroppedRels:        0,
 	}
 	picMap := func(old int64) (int64, bool) {
