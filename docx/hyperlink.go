@@ -104,6 +104,7 @@ func (p *Paragraph) AddHyperlink(target string, opts HyperlinkOptions) (*Hyperli
 // AddInternalLink appends a link to the bookmark with the given name and
 // returns its proxy. The bookmark need not exist yet, and Word-generated
 // names (_Toc…) are accepted; only an empty name is refused (ErrEmptyAnchor).
+// The name is written as given; Word matches it to a bookmark ignoring case.
 func (p *Paragraph) AddInternalLink(bookmark string, opts HyperlinkOptions) (*Hyperlink, error) {
 	if bookmark == "" {
 		return nil, ErrEmptyAnchor

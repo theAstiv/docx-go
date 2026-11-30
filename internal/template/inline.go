@@ -185,19 +185,26 @@ type removedBookmark struct {
 
 // warnRemovedReferences warns about removed bookmarks that a cross-reference
 // or internal link in the filled stories still points at: Word shows
-// "Error! Reference source not found." in their place.
+// "Error! Reference source not found." in their place. Names compare
+// case-insensitively (wml.FoldBookmarkName), as in Word, and a removed name
+// another bookmark in the filled stories still holds is not reported: the
+// reference resolves to that one.
 func (en *engine) warnRemovedReferences(stories [][]wml.BlockElement) {
 	if len(en.removedBookmarks) == 0 {
 		return
 	}
 	refs := map[string]bool{}
+	kept := map[string]bool{}
 	for _, blocks := range stories {
 		for name := range wml.ReferencedBookmarks(blocks) {
 			refs[name] = true
 		}
+		for key := range bookmarkNames(blocks) {
+			kept[key] = true
+		}
 	}
 	for _, b := range en.removedBookmarks {
-		if refs[wml.FoldBookmarkName(b.name)] {
+		if key := wml.FoldBookmarkName(b.name); refs[key] && !kept[key] {
 			en.warn(b.loc, b.open, fmt.Sprintf("removed bookmark %q, which a cross-reference or internal link points at; "+
 				"Word shows \"Error! Reference source not found.\" there", b.name))
 		}

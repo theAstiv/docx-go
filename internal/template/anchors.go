@@ -23,8 +23,8 @@ import (
 type storyAnchors struct {
 	// lone are the anchors that already lacked a partner (left alone).
 	lone map[wml.MarkKind]map[int64]bool
-	// names are the bookmark names.
-	names map[string]bool
+	// names are the bookmark names (see bookmarkNames).
+	names map[string]string
 }
 
 func anchorsOf(blocks []wml.BlockElement) storyAnchors {
@@ -47,12 +47,18 @@ func loneAnchors(blocks []wml.BlockElement) map[wml.MarkKind]map[int64]bool {
 	return out
 }
 
-func bookmarkNames(blocks []wml.BlockElement) map[string]bool {
+// bookmarkNames returns the bookmark names in blocks, keyed by
+// wml.FoldBookmarkName (Word compares names case-insensitively), each
+// mapped to the first name as written.
+func bookmarkNames(blocks []wml.BlockElement) map[string]string {
 	scan := new(wml.IDScan)
 	wml.ScanBlocks(blocks, scan)
-	names := make(map[string]bool, len(scan.Bookmarks))
+	names := make(map[string]string, len(scan.Bookmarks))
 	for _, b := range scan.Bookmarks {
-		names[b.Name] = true
+		key := wml.FoldBookmarkName(b.Name)
+		if _, ok := names[key]; !ok {
+			names[key] = b.Name
+		}
 	}
 	return names
 }
@@ -71,13 +77,15 @@ func (en *engine) cleanStoryAnchors(blocks *[]wml.BlockElement, before storyAnch
 	}
 	wml.RemoveAnchors(blocks, lone)
 
+	// A name is removed when no bookmark in the story still holds it in any
+	// case: Word resolves a reference to whichever is left.
 	known := map[string]bool{}
 	for _, b := range en.removedBookmarks {
-		known[b.name] = true
+		known[wml.FoldBookmarkName(b.name)] = true
 	}
 	after := bookmarkNames(*blocks)
-	for name := range before.names {
-		if !after[name] && !known[name] {
+	for key, name := range before.names {
+		if _, kept := after[key]; !kept && !known[key] {
 			en.removedBookmarks = append(en.removedBookmarks, removedBookmark{name: name, loc: loc, open: tag{}})
 		}
 	}

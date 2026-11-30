@@ -23,7 +23,8 @@ var (
 	// Those are reserved for bookmarks Word generates itself (such as _Toc…).
 	ErrReservedBookmarkName = errors.New("docx: reserved bookmark name")
 	// ErrDuplicateBookmark reports a name already used by another bookmark
-	// anywhere in the document.
+	// anywhere in the document, ignoring case (Word treats "Intro" and
+	// "intro" as one bookmark).
 	ErrDuplicateBookmark = errors.New("docx: duplicate bookmark name")
 )
 
@@ -80,10 +81,13 @@ func (s *story) bookmarkStarts() []*wml.CT_BookmarkStart {
 	return out
 }
 
-// hasBookmarkName reports whether any bookmark in the (cached) scan has name.
+// hasBookmarkName reports whether any bookmark in the (cached) scan has name,
+// ignoring case: Word compares bookmark names case-insensitively, so "Intro"
+// and "intro" are the same bookmark to it.
 func (s *story) hasBookmarkName(name string) bool {
+	key := wml.FoldBookmarkName(name)
 	for _, ref := range s.scan().Bookmarks {
-		if ref.Name == name {
+		if wml.FoldBookmarkName(ref.Name) == key {
 			return true
 		}
 	}
@@ -106,8 +110,8 @@ func (s *story) nextBookmarkID() int64 {
 //
 // The name must satisfy Word's rules (see ErrInvalidBookmarkName), must not
 // start with an underscore (ErrReservedBookmarkName) and must be unique in the
-// document (ErrDuplicateBookmark). Bookmarks spanning several paragraphs are
-// not supported yet.
+// document, ignoring case (ErrDuplicateBookmark). The name is stored as
+// written. Bookmarks spanning several paragraphs are not supported yet.
 func (p *Paragraph) AddBookmark(name string) (*Bookmark, error) {
 	if err := validateBookmarkName(name); err != nil {
 		return nil, err
@@ -137,12 +141,22 @@ func (p *Paragraph) AddBookmark(name string) (*Bookmark, error) {
 	return &Bookmark{bs: bs}, nil
 }
 
-// Bookmark returns the bookmark with the given name, or nil.
+// Bookmark returns the bookmark with the given name, or nil. Names compare
+// case-insensitively, as in Word: the bookmark with exactly this name is
+// returned if there is one, else the first whose name differs only in case.
 func (d *Document) Bookmark(name string) *Bookmark {
+	key := wml.FoldBookmarkName(name)
+	var folded *wml.CT_BookmarkStart
 	for _, b := range docStory(d.pkg).bookmarkStarts() {
 		if b.Name == name {
 			return &Bookmark{bs: b}
 		}
+		if folded == nil && wml.FoldBookmarkName(b.Name) == key {
+			folded = b
+		}
+	}
+	if folded != nil {
+		return &Bookmark{bs: folded}
 	}
 	return nil
 }
