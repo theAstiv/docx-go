@@ -9,11 +9,13 @@ import (
 
 	"github.com/theAstiv/docx-go/docx"
 	"github.com/theAstiv/docx-go/docx/template"
+	"github.com/theAstiv/docx-go/internal/canon"
 )
 
-// Footnotes, endnotes and comments are kept as bytes. They still count for
-// document-wide ids (review M1), and removing the last reference to a note
-// or comment removes it (C3, review L1).
+// Footnotes and endnotes are typed parts, parsed on first use; comments are
+// kept as bytes. All of them count for document-wide ids (review M1), and
+// removing the last reference to a note or comment removes it (C3, review
+// L1).
 
 const (
 	notesNS = pathsWNS +
@@ -164,8 +166,11 @@ func TestNotes_RemovingReferenceRemovesNote(t *testing.T) {
 	got := string(parts["word/footnotes.xml"])
 	i := strings.Index(footnotesXML, footnoteOne)
 	j := i + strings.Index(footnotesXML[i:], `</w:footnote>`) + len(`</w:footnote>`)
-	if want := footnotesXML[:i] + footnotesXML[j:]; got != want {
-		t.Errorf("footnotes.xml after removal:\n got %s\nwant %s", got, want)
+	// The footnotes part is typed now: it is re-written, so compare it
+	// structurally.
+	want := footnotesXML[:i] + footnotesXML[j:]
+	if eq, err := canon.Equal(canon.StripXMLDecl([]byte(got)), []byte(want)); err != nil || !eq {
+		t.Errorf("footnotes.xml after removal (err %v):\n got %s\nwant %s", err, got, want)
 	}
 	// Its bookmark went with it, so the name is free again.
 	if _, err := nthParagraph(d, 0).AddBookmark("Intro"); err != nil {

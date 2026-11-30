@@ -15,8 +15,11 @@ import (
 )
 
 // NoteKind names one of the parts that hold notes or comments for the main
-// document. This package keeps them as bytes: it scans them for ids and
-// removes whole notes, but does not model their content.
+// document.
+//
+// Footnotes and endnotes are typed parts, parsed on first use (see
+// notesState). Comments stay bytes: this package scans them for ids and
+// removes whole comments, but does not model their content.
 type NoteKind int
 
 // Note kinds.
@@ -54,6 +57,9 @@ func (k NoteKind) child() xml.Name {
 // NotePath returns the stored path of the part of the given kind that the
 // main document's relationships name, or "" when there is none.
 func (p *Package) NotePath(kind NoteKind) string {
+	if i := notesIndex(kind); i >= 0 && p.notes[i] != nil {
+		return p.notes[i].path // a part created by EnsureFootnotesPart has no bytes until Save
+	}
 	return p.docRelPath(kind.relType())
 }
 
@@ -72,32 +78,74 @@ func (p *Package) docRelPath(relType string) string {
 }
 
 // ScanNotes adds the ids held in the footnotes, endnotes and comments parts
-// (drawing ids, bookmarks, data bindings, references) to scan. A part that
-// is not well-formed contributes what was read before the error.
+// (drawing ids, bookmarks, data bindings, references) to scan: the typed
+// notes through wml.ScanBlocks, the parts kept as bytes (comments, and a
+// notes part that does not parse) as a token stream. A part that is not
+// well-formed contributes what was read before the error.
 func (p *Package) ScanNotes(scan *wml.IDScan) {
+	for _, kind := range []NoteKind{Footnotes, Endnotes} {
+		for _, n := range p.NoteList(kind) {
+			wml.ScanBlocks(n.Children, scan)
+		}
+	}
+	p.ScanUnparsed(scan)
+}
+
+// ScanUnparsed adds the ids held in the parts kept as bytes (the comments
+// part, and a footnotes or endnotes part that does not parse) to scan,
+// annotation ids and move names included (wml.ScanPart). Typed notes are
+// not scanned: callers that see them as stories scan them there.
+func (p *Package) ScanUnparsed(scan *wml.IDScan) {
 	for _, kind := range noteKinds {
-		if path := p.NotePath(kind); path != "" {
+		if path := p.unparsedPath(kind); path != "" {
 			_ = wml.ScanPart(p.pkg.Part(path), scan) // partial results are kept
 		}
 	}
 }
 
+// unparsedPath returns the path of the part of the given kind when it is
+// kept as bytes (comments always, notes when they do not parse), else "".
+func (p *Package) unparsedPath(kind NoteKind) string {
+	if kind != Comments {
+		if st := p.loadNotes(kind); st == nil || !st.broken {
+			return ""
+		}
+	}
+	return p.NotePath(kind)
+}
+
 // RemoveNotes deletes the notes (or comments) of the given kind whose w:id
-// is in ids from their part. Only the bytes of the removed elements change;
-// the rest of the part is kept as it was. It does nothing when the part is
-// missing or not well-formed: a note left without a reference is harmless,
-// a broken part is not.
+// is in ids from their part, and returns the typed notes it removed.
+// Separator notes and continuation notices are never removed.
+//
+// Typed notes are removed from the tree, and the part is written on Save.
+// The comments part, and a notes part kept as bytes because it does not
+// parse, are edited in place: only the bytes of the removed elements change.
+// Nothing happens when the part is missing or not well-formed: a note left
+// without a reference is harmless, a broken part is not.
 //
 // A removed comment also loses its entries in the Word 2012+ comment parts
 // (see removeCommentExtras).
-func (p *Package) RemoveNotes(kind NoteKind, ids map[int64]bool) {
+func (p *Package) RemoveNotes(kind NoteKind, ids map[int64]bool) []*wml.CT_FtnEdn {
 	if len(ids) == 0 {
-		return
+		return nil
+	}
+	if kind != Comments {
+		if p.NoteList(kind) != nil {
+			return p.removeTypedNotes(kind, ids)
+		}
 	}
 	path := p.NotePath(kind)
 	if path == "" {
-		return
+		return nil
 	}
+	p.spliceNotes(kind, path, ids)
+	return nil
+}
+
+// spliceNotes cuts the notes or comments whose id is in ids out of the
+// bytes of the part at path.
+func (p *Package) spliceNotes(kind NoteKind, path string, ids map[int64]bool) {
 	data := p.pkg.Part(path)
 	child := kind.child()
 	cuts, err := rootChildEdits(data, func(t xml.StartElement) (bool, xml.Name) {

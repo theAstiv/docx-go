@@ -54,7 +54,8 @@ var itemIDAttr = regexp.MustCompile(`itemID\s*=\s*["']([^"']*)["']`)
 
 // boundStoreItems returns the store item ids the document's content
 // controls bind to, normalised by normItemID: the body, headers and
-// footers, and the note and comment parts.
+// footers, and the note and comment parts (ScanNotes: typed notes and the
+// parts kept as bytes).
 func (p *Package) boundStoreItems() map[string]bool {
 	scan := new(wml.IDScan)
 	if p.DocPart != nil {
@@ -108,14 +109,15 @@ func (p *Package) SetPartData(path string, data []byte) {
 	}
 }
 
-// UnparsedStoryParts returns the footnotes, endnotes and comments parts the
-// main document's relationships name, by path. They hold user-visible text
-// but are not parsed, so callers that act on text (templating) can at least
-// see what they cannot reach.
+// UnparsedStoryParts returns, by path, the parts the main document's
+// relationships name that hold user-visible text but are kept as bytes: the
+// comments part, and a footnotes or endnotes part that does not parse.
+// Callers that act on text (templating) can at least see what they cannot
+// reach.
 func (p *Package) UnparsedStoryParts() map[string][]byte {
 	out := map[string][]byte{}
 	for _, kind := range noteKinds {
-		if path := p.NotePath(kind); path != "" {
+		if path := p.unparsedPath(kind); path != "" {
 			out[path] = p.pkg.Part(path)
 		}
 	}

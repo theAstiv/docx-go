@@ -6,6 +6,7 @@ import (
 
 	"github.com/theAstiv/docx-go/docx/internal/bridge"
 	"github.com/theAstiv/docx-go/internal/oxml/wml"
+	"github.com/theAstiv/docx-go/internal/parts"
 	itemplate "github.com/theAstiv/docx-go/internal/template"
 )
 
@@ -18,23 +19,14 @@ func init() {
 		}
 		return doc.pkg.UnparsedStoryParts()
 	}
-	bridge.NoteDocPr = func(d any) []int64 {
+	bridge.UnparsedIDs = func(d any) (docPr, annotations []int64) {
 		doc, ok := d.(*Document)
 		if !ok || doc == nil || doc.pkg == nil {
-			return nil
+			return nil, nil
 		}
 		scan := new(wml.IDScan)
-		doc.pkg.ScanNotes(scan)
-		return scan.DocPr
-	}
-	bridge.NoteAnnotations = func(d any) []int64 {
-		doc, ok := d.(*Document)
-		if !ok || doc == nil || doc.pkg == nil {
-			return nil
-		}
-		scan := new(wml.IDScan)
-		doc.pkg.ScanNotes(scan)
-		return scan.Annotations
+		doc.pkg.ScanUnparsed(scan)
+		return scan.DocPr, scan.Annotations
 	}
 	bridge.BoundParts = func(d any) map[string][]byte {
 		doc, ok := d.(*Document)
@@ -104,7 +96,8 @@ func templateImage(d any, part string, img itemplate.ImageValue, docPrID int64) 
 }
 
 // templateStories hands docx/template the document's stories: the body,
-// then every header and footer part.
+// then every header and footer part, then every footnote and endnote (one
+// story each; the notes parts are marked for saving).
 func templateStories(d any) []itemplate.Story {
 	doc, ok := d.(*Document)
 	if !ok || doc == nil || doc.pkg == nil {
@@ -126,6 +119,16 @@ func templateStories(d any) []itemplate.Story {
 	}
 	for _, f := range doc.pkg.UniqueFooters() {
 		out = append(out, itemplate.Story{Part: f.Path(), Blocks: &f.Part.CT().Children, FinalParagraph: true})
+	}
+	for _, kind := range []parts.NoteKind{parts.Footnotes, parts.Endnotes} {
+		if doc.pkg.NoteList(kind) == nil {
+			continue
+		}
+		notes := doc.pkg.EditNotes(kind)
+		path := doc.pkg.NotePath(kind)
+		for _, n := range *notes {
+			out = append(out, itemplate.Story{Part: path, Blocks: &n.Children, FinalParagraph: true})
+		}
 	}
 	return out
 }

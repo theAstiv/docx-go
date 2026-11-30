@@ -73,7 +73,7 @@ Block tags go **alone in their own paragraph** (the paragraphs and tables betwee
 - Repeated content gets fresh drawing ids, keeps bookmarks on the first copy only, and keeps list numbering continuous.
 - Tested against templates made in Word itself (`testdata/fixtures/word/template_*.docx`).
 - Data is treated as untrusted: values are plain text (no markup injection), links in rich text accept only `http:`, `https:` and `mailto:`, and `{{#each}}` loops stop at 100,000 copied paragraphs, tables and rows (`Options.MaxCopies`, `ErrOutputLimit`).
-- Not supported: block and image tags inside content controls and text boxes (value tags work there), helpers beyond the formatters above, and tags in footnotes, endnotes and comments (`Execute` warns about those).
+- Not supported: block and image tags inside content controls and text boxes (value tags work there), helpers beyond the formatters above, and tags in comments (`Execute` warns about those). Tags in footnotes and endnotes are filled; each note is filled on its own.
 
 See [`examples/template_report`](examples/template_report) for a gap-assessment report built from a template and [`data.json`](examples/template_report/data.json). It uses every kind of tag above; the logo and the formatted verdict, which JSON cannot hold, are added in Go.
 
@@ -139,6 +139,7 @@ docx-go has no layout engine; LibreOffice converts its output to PDF. [`examples
 | Tables | `Body.AddTable(rows, cols, opts)`, `Row`, `Cell`, merged cells (`SetSpan`, `SetVMerge`) |
 | Numbered lists | `Document.CreateList(opts)`, `Paragraph.SetList(list, level)`, `List.RestartAt(lvl, start)` |
 | Headers and footers | `Section.SetHeader/Footer(type)`, default/first/even variants |
+| Footnotes and endnotes | `Paragraph.AddFootnote/AddEndnote(text)`, `Document.Footnotes/Endnotes()`, `Footnote/Endnote.Paragraphs/AddParagraph/Text/Remove()` |
 | Multi-section documents | `Paragraph.AddSectionBreak()`, `Document.LastSection()` |
 | Document settings | `EvenAndOddHeaders`, `DefaultTabStop` |
 | Unknown-content preservation | Unmodelled elements are kept on round-trip: same names, attributes, child order and text (namespace prefixes may be re-canonicalised) |

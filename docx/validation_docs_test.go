@@ -46,6 +46,50 @@ func TestGenerateValidationDocs(t *testing.T) {
 	write("gen-coreprops.docx", corePropsDoc())
 	write("gen-structure.docx", structureDoc(t))
 	write("gen-template.docx", templateDoc(t))
+	write("gen-notes.docx", notesValidationDoc(t))
+}
+
+// notesValidationDoc has footnotes and endnotes (P3c.14): in the body and a
+// table cell, with several paragraphs, a link and an image in a note, one
+// removed note, and template tags filled inside notes.
+func notesValidationDoc(t *testing.T) *docx.Document {
+	t.Helper()
+	d := docx.New()
+	b := d.Body()
+	p := b.AddParagraph()
+	p.AddRun("A claim that needs a source.")
+	f := p.AddFootnote("Source: {{source}}.")
+	more := f.AddParagraph()
+	more.AddRun("See also ")
+	link, err := more.AddHyperlink("https://example.com/", docx.HyperlinkOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link.AddRun("example.com")
+	if _, err := f.AddParagraph().AddRun("").AddImage(bytes.NewReader(pngBytes(t, 16, 8, 0x40)), docx.ImageOptions{AltText: "note picture"}); err != nil {
+		t.Fatal(err)
+	}
+	b.AddParagraph().AddFootnote("A note that is removed again.")
+	tbl := b.AddTable(1, 2, docx.TableOptions{})
+	for row := range tbl.Rows() {
+		for cell := range row.Cells() {
+			cell.SetText("Cell").AddFootnote("A note referenced from a table cell.")
+		}
+	}
+	q := b.AddParagraph()
+	q.AddRun("An endnote follows.")
+	q.AddEndnote("Endnote {{#if ok}}with a condition{{/if}}.")
+	for n := range d.Footnotes() {
+		if n.Text() == " A note that is removed again.\n" {
+			if err := n.Remove(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := template.Execute(d, map[string]any{"source": "the annual report", "ok": true}, template.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
 // templateDoc builds a template from scratch with the v0.5.0 templating

@@ -129,6 +129,18 @@ func (r *CT_R) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 					return err
 				}
 				r.Children = append(r.Children, rc)
+			case ns.Qn("w:footnoteReference"), ns.Qn("w:endnoteReference"):
+				// Read raw first: a reference that cannot be typed without
+				// loss (no numeric id, content) stays raw.
+				rc := new(RawRunContent)
+				if err := rc.UnmarshalXML(d, t); err != nil {
+					return err
+				}
+				if ref := refFromRaw(rc.E); ref != nil {
+					r.Children = append(r.Children, ref)
+				} else {
+					r.Children = append(r.Children, rc)
+				}
 			default:
 				rc := new(RawRunContent)
 				if err := rc.UnmarshalXML(d, t); err != nil {

@@ -55,6 +55,8 @@ func CanDelete(children []wml.InlineElement, pieces []Piece, start, end int) boo
 			if depth <= 0 {
 				return false // an instruction whose field begins outside the range
 			}
+		case *wml.CT_FtnEdnRef:
+			return false
 		case *wml.RawRunContent:
 			if rc.E == nil || isReference(rc.E) || hasReference(&wml.RawInline{E: rc.E}) {
 				return false
@@ -242,7 +244,10 @@ func hasReference(el wml.InlineElement) bool {
 			switch x := c.(type) {
 			case *wml.CT_R:
 				for _, rc := range x.Children {
-					if r, ok := rc.(*wml.RawRunContent); ok {
+					switch r := rc.(type) {
+					case *wml.CT_FtnEdnRef:
+						found = true
+					case *wml.RawRunContent:
 						visit(r.E)
 					}
 				}

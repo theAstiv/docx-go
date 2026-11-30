@@ -25,8 +25,8 @@ func docStory(pkg *parts.Package) *story {
 // and comments. It reaches into tables, hyperlinks and all raw content such
 // as content controls (w:sdt), tracked changes, smart tags and
 // mc:AlternateContent, so allocation never collides with content this
-// package does not model. Notes and comments are kept as bytes, so their
-// bookmarks have no typed element.
+// package does not model. Comments (and a notes part that does not parse)
+// are kept as bytes, so their bookmarks have no typed element.
 //
 // The result is cached on the package, so a loop of AddImage or AddBookmark
 // calls scans once. The cache is only ever extended by the allocators below

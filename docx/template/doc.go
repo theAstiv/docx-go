@@ -33,7 +33,8 @@
 //
 // {{image path}} places a picture inline, in the tag's run, from a
 // template.Image value (PNG, JPEG or GIF bytes, an optional size, and the
-// required alt text). It works in the body, tables, headers and footers and
+// required alt text). It works in the body, tables, headers, footers and
+// notes and
 // inside loops (each copy gets its own drawing id; identical bytes are
 // stored once), but not in content controls or text boxes. Adding an image
 // changes the package, so Execute records it first and puts it back if

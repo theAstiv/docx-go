@@ -215,6 +215,8 @@ func scanRun(r *CT_R, s *IDScan) {
 		switch el := c.(type) {
 		case *CT_Drawing:
 			scanDrawing(el, s)
+		case *CT_FtnEdnRef:
+			s.Refs = append(s.Refs, Mark{Kind: el.kind(), ID: el.ID, FldCharType: ""})
 		case *RawRunContent:
 			if el.E != nil {
 				scanRaw(el.E, s)

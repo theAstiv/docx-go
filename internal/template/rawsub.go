@@ -248,7 +248,8 @@ func setRawPreserve(re *raw.RawElement) {
 }
 
 // ScanUnparsed reports, as warnings, parts the engine cannot fill that
-// contain "{{": footnotes, endnotes and comments are kept as opaque bytes.
+// contain "{{": comments (and a notes part that does not parse) are kept as
+// opaque bytes.
 func ScanUnparsed(parts map[string][]byte) []Issue {
 	names := make([]string, 0, len(parts))
 	for name := range parts {
@@ -259,7 +260,7 @@ func ScanUnparsed(parts map[string][]byte) []Issue {
 	for _, name := range names {
 		if bytes.Contains(parts[name], []byte("{{")) {
 			is := issueErr(Location{Part: name}, "", ErrUnsupportedLocation,
-				"tags in footnotes, endnotes and comments are not filled")
+				"tags in comments, and in notes parts that cannot be parsed, are not filled")
 			is.Severity = SeverityWarning
 			out = append(out, is)
 		}

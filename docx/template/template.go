@@ -278,7 +278,9 @@ type Placeholder struct {
 }
 
 // Execute fills the template doc from data, in the body, every header and
-// every footer.
+// footer, and every footnote and endnote. Each note is filled on its own:
+// a block range cannot run from one note into the next. Tags in comments
+// are not filled (a warning says so).
 //
 // Data is JSON-shaped: map[string]any whose values are strings, numbers,
 // booleans, nil, nested map[string]any, or lists ([]any, []map[string]any,
@@ -330,6 +332,7 @@ func Execute(doc *docx.Document, data map[string]any, opts Options) ([]Issue, er
 		}
 		return bridge.AddHyperlink(doc, part, url)
 	}
+	usedDocPr, usedAnnotations := bridge.UnparsedIDs(doc)
 	filled, warnings, err := itemplate.ExecuteAll(bridge.Stories(doc), bridge.BoundParts(doc), data,
 		itemplate.Options{
 			Mode:            itemplate.Mode(opts.Mode),
@@ -337,8 +340,8 @@ func Execute(doc *docx.Document, data map[string]any, opts Options) ([]Issue, er
 			Adapt:           adapt,
 			Hooks:           itemplate.Hooks{AddImage: addImage, AddLink: addLink},
 			MaxCopies:       opts.MaxCopies,
-			UsedDocPr:       bridge.NoteDocPr(doc),
-			UsedAnnotations: bridge.NoteAnnotations(doc),
+			UsedDocPr:       usedDocPr,
+			UsedAnnotations: usedAnnotations,
 		})
 	if err != nil && restore != nil {
 		restore()

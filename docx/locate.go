@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/theAstiv/docx-go/internal/oxml/wml"
+	"github.com/theAstiv/docx-go/internal/parts"
 )
 
 // Proxies hold their element, not its container. Removing or inserting
@@ -146,8 +147,10 @@ func (h *Hyperlink) childGen() uint64 {
 	return 0
 }
 
-// roots returns the top-level block lists of every story: the body, then
-// each header and footer.
+// roots returns the top-level block lists of every story: the body, each
+// header and footer, then each footnote and endnote of a notes part being
+// edited. A notes part nothing asked to edit holds no content a proxy can
+// name, and is left out so that a walk never parses it.
 func (s *story) roots() []*[]wml.BlockElement {
 	if s == nil || s.pkg == nil {
 		return nil
@@ -163,6 +166,13 @@ func (s *story) roots() []*[]wml.BlockElement {
 	}
 	for _, f := range s.pkg.Footers {
 		out = append(out, &f.Part.CT().Children)
+	}
+	for _, kind := range []parts.NoteKind{parts.Footnotes, parts.Endnotes} {
+		if notes := s.pkg.EditedNotes(kind); notes != nil {
+			for _, n := range *notes {
+				out = append(out, &n.Children)
+			}
+		}
 	}
 	return out
 }
