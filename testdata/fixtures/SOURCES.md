@@ -52,11 +52,21 @@ Files under `merge/` are the document-append fixtures (P3c.11).
 both define Heading 1 and an `Accent` style in different colours, a numbered
 list, a bookmark `Results` with an internal link and `PAGEREF`/`REF` fields
 to it, a footnote, an endnote, an image of their own and a shared one, and two
-sections with first-page headers (`b` also has even-page headers). The
-`word-*.docx` files (list style / `w:numStyleLink`, picture bullets, sections
-with first and even headers, footnotes and endnotes, bookmarks with
-cross-references, clashing styles) are made by Microsoft Word through COM
-automation with `scripts/make-merge-fixtures.ps1`. `TestAppendDocument_FixturePairs`
+sections with first-page headers (`b` also has even-page headers). The seven
+`word-*.docx` files were made by Microsoft Word 16 through COM automation with
+`scripts/make-merge-fixtures.ps1`, in new documents on the Normal template with
+personal information removed, so Word wrote every part:
+`word-numstylelink.docx` (a list defined through the list style `Merge Steps`,
+with a second-level item; Word wrote `w:styleLink` only, as both lists use the
+style directly, so no fixture holds a `w:numStyleLink` yet),
+`word-picbullets.docx` (`w:numPicBullet`), `word-sections.docx` (two sections,
+the second landscape, each with its own first, even and odd headers and footers
+holding `PAGE` fields), `word-notes.docx` (two footnotes, one with two
+paragraphs, and two endnotes), `word-bookmarks.docx` (a bookmark `Results` with
+`REF`/`PAGEREF` cross-references, a heading cross-reference through a hidden
+`_Ref` bookmark, and an internal hyperlink) and `word-styles-a.docx` /
+`word-styles-b.docx` (`Accent`, `Key Term` and Heading 1 in different colours
+and fonts, and a bookmark `Summary` in each). `TestAppendDocument_FixturePairs`
 appends each file in this folder to the one before it.
 
 Files under `python-docx/` are from the [python-docx](https://github.com/python-openxml/python-docx) project,

@@ -70,7 +70,7 @@ $OutDir = (Resolve-Path $OutDir).Path
 
 # A 16x16 picture for the picture bullet.
 Add-Type -AssemblyName System.Drawing
-$bulletPng = Join-Path $env:TEMP "docx-go-picture-bullet.png"
+$bulletPng = [string](Join-Path $env:TEMP "docx-go-picture-bullet.png")
 $bmp = New-Object System.Drawing.Bitmap 16, 16
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.Clear([System.Drawing.Color]::SteelBlue)
@@ -91,10 +91,11 @@ function New-Doc {
 
 function Save-Doc($doc, [string]$name) {
     $doc.RemovePersonalInformation = $true
-    $path = Join-Path $OutDir $name
+    # A plain string: Word's COM call hangs on the PSObject Join-Path returns.
+    $path = [string](Join-Path $OutDir $name)
     if (Test-Path $path) { Remove-Item $path -Confirm:$false }
     $doc.SaveAs2($path, $wdFormatDocumentDefault)
-    $doc.Close($wdDoNotSaveChanges)
+    $doc.Close([ref]$wdDoNotSaveChanges)
     Write-Host "wrote $path"
 }
 
@@ -134,8 +135,9 @@ try {
     $doc = New-Doc
     $lt = $doc.ListTemplates.Add($false, "PictureBullets")
     $l1 = $lt.ListLevels.Item(1)
-    $l1.NumberStyle = $wdListNumberStyleBullet
+    # Format first: Word refuses the bullet style while the format is "%1.".
     $l1.NumberFormat = [string][char]0xF0B7
+    $l1.NumberStyle = $wdListNumberStyleBullet
     $l1.ApplyPictureBullet($bulletPng) | Out-Null
     Add-Lines @("A list with a picture bullet:") | Out-Null
     $r = Add-Lines @("First picture-bulleted item", "Second picture-bulleted item", "Third picture-bulleted item")
@@ -250,7 +252,7 @@ try {
     }
 }
 finally {
-    $word.Quit($wdDoNotSaveChanges)
+    $word.Quit([ref]$wdDoNotSaveChanges)
     [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($word)
     Remove-Item $bulletPng -ErrorAction SilentlyContinue
 }
