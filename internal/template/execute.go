@@ -34,9 +34,9 @@ type Options struct {
 	// moderate data can otherwise produce millions. 0 means
 	// DefaultMaxCopies; a negative value means no limit.
 	MaxCopies int
-	// UsedDocPr lists the wp:docPr ids held outside the stories (in
-	// footnotes, endnotes and comments), which drawings copied by
-	// {{#each}} must not reuse.
+	// UsedDocPr lists the wp:docPr ids held outside the stories (in the
+	// comments, and in a notes part kept as bytes), which drawings copied
+	// by {{#each}} must not reuse.
 	UsedDocPr []int64
 	// UsedAnnotations lists the annotation ids (w:id of comments,
 	// bookmarks and tracked changes) held outside the stories, which

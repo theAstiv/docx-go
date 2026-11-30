@@ -150,6 +150,8 @@ func (m *markCollector) run(r *CT_R) {
 		switch el := c.(type) {
 		case *CT_FldChar:
 			m.out = append(m.out, Mark{Kind: MarkFldChar, ID: 0, FldCharType: el.FldCharType})
+		case *CT_FtnEdnRef:
+			m.out = append(m.out, Mark{Kind: el.kind(), ID: el.ID, FldCharType: ""})
 		case *CT_Drawing:
 			// A text box in a drawing holds paragraphs of its own.
 			for _, re := range drawingRaws(el) {
@@ -263,7 +265,9 @@ func Refs(marks []Mark) map[MarkKind]map[int64]bool {
 
 // RemoveAnchors deletes the anchors named in ids (by kind, then w:id) from
 // blocks, wherever they are: in paragraphs and hyperlinks, between blocks,
-// rows and cells, and inside raw content.
+// rows and cells, and inside raw content. Note and comment references
+// (MarkFootnoteRef, MarkEndnoteRef, MarkCommentRef) are removed the same
+// way; the run that held one stays.
 func RemoveAnchors(blocks *[]BlockElement, ids map[MarkKind]map[int64]bool) {
 	if len(ids) == 0 {
 		return
@@ -283,7 +287,9 @@ func (r anchorRemover) rawMatch(re *raw.RawElement) bool {
 	}
 	k, ok := anchorNames[re.QName]
 	if !ok {
-		return false
+		if k, ok = refNames[re.QName]; !ok {
+			return false
+		}
 	}
 	id := parseInt64Ptr(attrNS(re.Attrs, ns.W, "id"))
 	return id != nil && r.ids[k][*id]
@@ -356,9 +362,23 @@ func (r anchorRemover) inlines(children *[]InlineElement) {
 	}
 }
 
-// run removes matching anchors nested in a run: in text boxes of its
-// drawings and in raw run content (mc:AlternateContent, w:pict, w:object).
+// run removes matching references from a run, and matching anchors nested
+// in it: in text boxes of its drawings and in raw run content
+// (mc:AlternateContent, w:pict, w:object).
 func (r anchorRemover) run(run *CT_R) {
+	run.Children = slices.DeleteFunc(run.Children, func(c RunContentElement) bool {
+		switch el := c.(type) {
+		case *CT_FtnEdnRef:
+			return r.ids[el.kind()][el.ID]
+		case *RawRunContent:
+			if el.E == nil {
+				return false
+			}
+			_, ref := refNames[el.E.QName]
+			return ref && r.rawMatch(el.E)
+		}
+		return false
+	})
 	for _, c := range run.Children {
 		switch el := c.(type) {
 		case *CT_Drawing:

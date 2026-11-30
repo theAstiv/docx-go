@@ -23,6 +23,10 @@ const (
 	StyleIDTOC2                 = "TOC2"
 	StyleIDTOC3                 = "TOC3"
 	StyleIDCaption              = "Caption"
+	StyleIDFootnoteText         = "FootnoteText"
+	StyleIDFootnoteReference    = "FootnoteReference"
+	StyleIDEndnoteText          = "EndnoteText"
+	StyleIDEndnoteReference     = "EndnoteReference"
 )
 
 // helper constructors for the small raw trees used by table-style tblPr.
@@ -53,9 +57,10 @@ func bptr(v bool) *bool { return &v }
 func BuiltinStyleDeps(id string) []string {
 	switch id {
 	case StyleIDTitle, StyleIDHeading1, StyleIDHeading2, StyleIDHeading3,
-		StyleIDTOC1, StyleIDTOC2, StyleIDTOC3, StyleIDCaption:
+		StyleIDTOC1, StyleIDTOC2, StyleIDTOC3, StyleIDCaption,
+		StyleIDFootnoteText, StyleIDEndnoteText:
 		return []string{StyleIDNormal}
-	case StyleIDHyperlink:
+	case StyleIDHyperlink, StyleIDFootnoteReference, StyleIDEndnoteReference:
 		return []string{StyleIDDefaultParagraphFont}
 	case StyleIDTableGrid:
 		return []string{StyleIDTableNormal}
@@ -198,6 +203,33 @@ func NewBuiltinStyle(id string) *CT_Style {
 		s.RPr.SetItalicCS(bptr(true))
 		s.RPr.SetColorVal("44546A")
 		s.RPr.SetSzHalfPt(i64(18))
+	case StyleIDFootnoteText, StyleIDEndnoteText:
+		s.Type, s.Name = "paragraph", "footnote text"
+		if id == StyleIDEndnoteText {
+			s.Name = "endnote text"
+		}
+		s.SetBasedOn(StyleIDNormal)
+		s.SetUIPriority(i64(99))
+		s.SetSemiHidden(bptr(true))
+		s.SetUnhideWhenUsed(bptr(true))
+		s.PPr = new(CT_PPr)
+		s.PPr.SetSpacingAfter(i64(0))
+		s.PPr.SetSpacingLine(i64(240))
+		s.PPr.SetSpacingLineRule("auto")
+		s.RPr = new(CT_RPr)
+		s.RPr.SetSzHalfPt(i64(20))
+		s.RPr.SetSzCSHalfPt(i64(20))
+	case StyleIDFootnoteReference, StyleIDEndnoteReference:
+		s.Type, s.Name = "character", "footnote reference"
+		if id == StyleIDEndnoteReference {
+			s.Name = "endnote reference"
+		}
+		s.SetBasedOn(StyleIDDefaultParagraphFont)
+		s.SetUIPriority(i64(99))
+		s.SetSemiHidden(bptr(true))
+		s.SetUnhideWhenUsed(bptr(true))
+		s.RPr = new(CT_RPr)
+		s.RPr.SetVertAlign("superscript")
 	default:
 		return nil
 	}

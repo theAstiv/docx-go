@@ -82,7 +82,8 @@ func (d *Document) Body() *Body {
 }
 
 // Text returns the plain text of the document body, laid out as described
-// at Body.Text. Headers and footers are not included.
+// at Body.Text. Headers, footers, footnotes and endnotes are not included;
+// use Header.Text, Footer.Text, Footnote.Text and Endnote.Text.
 func (d *Document) Text() string { return d.Body().Text() }
 
 // EvenAndOddHeaders reports whether separate even/odd page headers/footers are

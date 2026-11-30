@@ -13,7 +13,7 @@ import (
 // package: the OPC parts, relationships and content types, the media index
 // and the styles. Taken by Package.Snapshot, put back by Package.Restore.
 //
-// It does not cover the document, header and footer trees, the numbering
+// It does not cover the document, header, footer and note trees, the numbering
 // and settings parts, or the core properties: templating works on copies
 // of the trees and swaps them in only on success, and never edits the
 // others in place.
@@ -21,6 +21,10 @@ type Snapshot struct {
 	opc       *opc.Snapshot
 	styles    *stylesSnapshot // nil when the package has no styles part
 	imgByHash map[[sha256.Size]byte]string
+	// notes records which notes parts were parsed or created and whether
+	// they were marked for saving. Their trees are not copied: templating
+	// fills copies of them and swaps them in only on success.
+	notes [2]*notesState
 }
 
 // stylesSnapshot records the styles tree so it can be put back in place:
@@ -40,6 +44,13 @@ func (p *Package) Snapshot() (*Snapshot, error) {
 		opc:       p.pkg.Snapshot(),
 		styles:    nil,
 		imgByHash: maps.Clone(p.imgByHash),
+		notes:     [2]*notesState{},
+	}
+	for i, st := range p.notes {
+		if st != nil {
+			c := *st
+			s.notes[i] = &c
+		}
 	}
 	if p.StyPart != nil && p.StyPart.styles != nil {
 		st, err := snapshotStyles(p.StyPart.styles)
@@ -80,6 +91,17 @@ func (p *Package) Restore(s *Snapshot) {
 		s.styles.restore(p.StyPart.styles)
 	}
 	p.imgByHash = maps.Clone(s.imgByHash)
+	// A notes part created since is dropped with its relationship and
+	// content type (restored above); one loaded since stays loaded, as its
+	// bytes did not change.
+	for i, st := range s.notes {
+		switch {
+		case st != nil && p.notes[i] != nil:
+			*p.notes[i] = *st
+		case st == nil && p.notes[i] != nil && p.pkg.Part(p.notes[i].path) == nil:
+			p.notes[i] = nil // created since: it has no bytes yet
+		}
+	}
 	// The cached id scan may hold ids added since; drop it so the next
 	// allocation rescans.
 	p.IDCache = nil

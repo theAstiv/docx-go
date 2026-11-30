@@ -30,7 +30,7 @@ var (
 	// section break, which removing or repeating would corrupt.
 	ErrSectionBreakInBlock = errors.New("section break inside a block")
 	// ErrUnsupportedLocation: a tag where the engine cannot act on it, such
-	// as a block tag inside a content control, a tag in a footnote, or a
+	// as a block tag inside a content control, a tag in a comment, or a
 	// "." path ({{.name}}, {{#if .x}}) outside every {{#each}}.
 	ErrUnsupportedLocation = errors.New("tag in an unsupported location")
 	// ErrUnknownFormatter: a tag pipes its value through a formatter that is

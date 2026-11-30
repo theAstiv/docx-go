@@ -104,6 +104,7 @@ func (s *story) removeNotes(refs map[wml.MarkKind]map[int64]bool) {
 		return
 	}
 	sc := s.freshScan()
+	var inner []wml.Mark
 	for kind, ids := range refs {
 		gone := map[int64]bool{}
 		for id := range ids {
@@ -114,7 +115,12 @@ func (s *story) removeNotes(refs map[wml.MarkKind]map[int64]bool) {
 		if len(gone) == 0 {
 			continue
 		}
-		s.pkg.RemoveNotes(noteKinds[kind], gone)
+		// A removed note may hold the only reference to a comment.
+		for _, n := range s.pkg.RemoveNotes(noteKinds[kind], gone) {
+			for _, b := range n.Children {
+				inner = append(inner, wml.MarksIn(b)...)
+			}
+		}
 		if kind == wml.MarkCommentRef {
 			anchors := map[wml.MarkKind]map[int64]bool{wml.MarkCommentStart: gone, wml.MarkCommentEnd: gone}
 			for _, root := range s.roots() {
@@ -124,6 +130,7 @@ func (s *story) removeNotes(refs map[wml.MarkKind]map[int64]bool) {
 	}
 	// The removed notes may have held bookmarks and drawings.
 	s.invalidateIDs()
+	s.removeNotes(wml.Refs(inner))
 }
 
 // ensureTrailingParagraph appends an empty paragraph when list is empty or

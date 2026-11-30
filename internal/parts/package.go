@@ -56,6 +56,10 @@ type Package struct {
 	// core is the parsed docProps/core.xml, loaded on first use (coreprops.go).
 	core *corePropsState
 
+	// notes holds the footnotes and endnotes parts (notesIndex), parsed on
+	// first use (notesparts.go); nil until then.
+	notes [2]*notesState
+
 	// The stored OPC paths of the typed parts. A loaded package keeps the
 	// paths its relationships name (word/document2.xml, word/Styles.xml),
 	// and Save writes each part back there; the Path* constants are only the
@@ -240,10 +244,18 @@ func Open(r io.ReaderAt, size int64) (*Package, error) {
 
 	// Core properties are parsed lazily, and a part that does not parse is
 	// replaced on the first edit, so a core-properties relationship to the
-	// main document would overwrite it.
+	// main document would overwrite it. Notes parts are parsed lazily too
+	// and written back when their content changed (notesparts.go).
 	if cp := p.corePropsPath(); cp != "" {
 		if err := claim(cp, "core properties"); err != nil {
 			return nil, err
+		}
+	}
+	for _, kind := range []NoteKind{Footnotes, Endnotes} {
+		if np := p.NotePath(kind); np != "" {
+			if err := claim(np, kind.role()); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -297,7 +309,7 @@ func (p *Package) taken(name string) bool {
 	if _, ok := p.pkg.FindPart(name); ok {
 		return true
 	}
-	for _, used := range []string{p.docPath, p.styPath, p.setPath, p.numPath} {
+	for _, used := range append([]string{p.docPath, p.styPath, p.setPath, p.numPath}, p.notesPaths()...) {
 		if used != "" && strings.EqualFold(used, name) {
 			return true
 		}
@@ -504,6 +516,9 @@ func (p *Package) Save(w io.Writer) error {
 			return fmt.Errorf("parts: save: marshal footer %q: %w", entry.path, err)
 		}
 		p.pkg.SetPart(entry.path, ftrData)
+	}
+	if err := p.saveNotes(); err != nil {
+		return err
 	}
 	if err := p.flushCoreProps(); err != nil {
 		return fmt.Errorf("parts: save: %w", err)

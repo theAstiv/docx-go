@@ -241,6 +241,9 @@ func TestPaths_TypedRolesShareAPart(t *testing.T) {
 		{"settings are the styles", base([]string{rel("rId2", relSettings, "styles.xml")})},
 		{"numbering is the document", base([]string{rel("rId2", relNumbering, "document.xml")})},
 		{"core properties are the document", base(nil, rel("rId2", relCore, "word/document.xml"))},
+		{"footnotes are the document", base([]string{rel("rId2", relFootnotes, "document.xml")})},
+		{"endnotes are the header", base([]string{rel("rId2", relHeader, "header1.xml"),
+			rel("rId3", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes", "header1.xml")})},
 		{"styles are the document", func() map[string]string {
 			f := base(nil)
 			f["word/_rels/document.xml.rels"] = rels(rel("rId1", relStyles, "document.xml"))

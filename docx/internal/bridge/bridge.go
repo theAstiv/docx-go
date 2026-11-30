@@ -10,18 +10,16 @@ import (
 // docx imports it to set the variable. Set by package docx in init.
 var Stories func(doc any) []itemplate.Story
 
-// UnparsedParts returns the bytes of doc's footnotes, endnotes and comments
-// parts, which docx keeps opaque. Set by package docx in init.
+// UnparsedParts returns the bytes of the parts of doc that hold text but
+// docx keeps opaque: the comments part, and a footnotes or endnotes part
+// that does not parse. Set by package docx in init.
 var UnparsedParts func(doc any) map[string][]byte
 
-// NoteDocPr returns the wp:docPr ids held in doc's footnotes, endnotes and
-// comments parts. Set by package docx in init.
-var NoteDocPr func(doc any) []int64
-
-// NoteAnnotations returns the annotation ids (comments, bookmarks, tracked
-// changes) held in doc's footnotes, endnotes and comments parts. Set by
-// package docx in init.
-var NoteAnnotations func(doc any) []int64
+// UnparsedIDs returns the wp:docPr ids and the annotation ids (comments,
+// bookmarks, tracked changes) held in the parts UnparsedParts returns,
+// from one scan. Footnotes and endnotes that parse are stories, scanned by
+// the engine. Set by package docx in init.
+var UnparsedIDs func(doc any) (docPr, annotations []int64)
 
 // BoundParts returns the bytes of the parts data-bound content controls read
 // from (docProps/core.xml, customXml/item*.xml). Set by package docx in init.

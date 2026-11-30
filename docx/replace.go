@@ -5,18 +5,22 @@ import (
 	"unicode/utf8"
 
 	"github.com/theAstiv/docx-go/internal/oxml/wml"
+	"github.com/theAstiv/docx-go/internal/parts"
 	"github.com/theAstiv/docx-go/internal/textmerge"
 )
 
 // ReplaceOptions controls Document.Replace and Paragraph.Replace. The zero
-// value replaces every case-sensitive match in the body, headers and
-// footers.
+// value replaces every case-sensitive match in the body, headers, footers,
+// footnotes and endnotes.
 type ReplaceOptions struct {
 	// IgnoreCase matches without regard to case (Unicode simple folding).
 	IgnoreCase bool
 	// SkipHeaders and SkipFooters leave headers and footers alone
 	// (Document.Replace only).
 	SkipHeaders, SkipFooters bool
+	// SkipNotes leaves footnotes and endnotes alone (Document.Replace
+	// only).
+	SkipNotes bool
 	// Limit stops after this many replacements; 0 means no limit.
 	Limit int
 }
@@ -43,7 +47,8 @@ type ReplaceSkip struct {
 }
 
 // Replace replaces old with new throughout the document: body paragraphs
-// and tables, then headers and footers (unless opts skips them).
+// and tables, then headers, footers, footnotes and endnotes (unless opts
+// skips them). Comments are not searched.
 //
 // Text that Word has split into several runs (spell-check marks,
 // formatting or revision changes) is found; the replacement takes the
@@ -77,6 +82,18 @@ func (d *Document) Replace(old, new string, opts ReplaceOptions) ReplaceResult {
 	if !opts.SkipFooters {
 		for _, f := range d.pkg.UniqueFooters() {
 			r.story(f.Part.CT().Children, f.Path())
+		}
+	}
+	if !opts.SkipNotes {
+		for _, kind := range []parts.NoteKind{parts.Footnotes, parts.Endnotes} {
+			path := d.pkg.NotePath(kind)
+			before := r.res.Count
+			for _, n := range d.pkg.NoteList(kind) {
+				r.story(n.Children, path)
+			}
+			if r.res.Count != before {
+				d.pkg.EditNotes(kind) // the part changed: save it
+			}
 		}
 	}
 	return r.res
