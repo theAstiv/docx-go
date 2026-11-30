@@ -26,9 +26,13 @@ const (
 	RelTypeComments       = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
 	RelTypeFootnotes      = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"
 	RelTypeEndnotes       = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes"
-	RelTypeThumbnail      = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"
-	RelTypeCoreProps      = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"
-	RelTypeExtendedProps  = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties"
+	// Word 2012+ comment parts ([MS-DOCX] 2.3.4, 2.3.6, 2.3.7).
+	RelTypeCommentsExtended   = "http://schemas.microsoft.com/office/2011/relationships/commentsExtended"
+	RelTypeCommentsIDs        = "http://schemas.microsoft.com/office/2016/09/relationships/commentsIds"
+	RelTypeCommentsExtensible = "http://schemas.microsoft.com/office/2018/08/relationships/commentsExtensible"
+	RelTypeThumbnail          = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"
+	RelTypeCoreProps          = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"
+	RelTypeExtendedProps      = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties"
 )
 
 const relsXMLNS = "http://schemas.openxmlformats.org/package/2006/relationships"

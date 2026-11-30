@@ -19,6 +19,7 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 **Editing**
 
 - `Row.Remove` and `Table.InsertRow` find a cell's grid column by the columns cells actually cover. Cells inside a cell-level content control or custom XML element counted as one column whatever their number and `w:gridSpan`, and row-level markup such as a bookmark counted as one. Removing the row where a vertical merge starts could then leave the continuing cell below without a start, or make the wrong cell the new start. `InsertRow` left out the neighbour's cells that sit in a content control (a row of an `sdt` with two cells and one plain cell was copied as one cell); they are now copied as plain cells with their spans and formatting, and join a vertical merge by grid column. A merge that starts inside a content control is passed down on removal; a continuing cell inside one below is not edited.
+- `Remove` that deletes a comment also removes its entries from the Word 2012+ comment parts: `w15:commentEx` in `commentsExtended.xml`, `w16cid:commentId` in `commentsIds.xml`, and `w16cex:commentExtensible` in `commentsExtensible.xml`. They pointed at paragraphs that no longer existed. Each part is found through the main document's relationships, and only the removed entries' bytes change. A reply whose parent is removed but which is still referenced stays, as a top-level comment: its `w15:paraIdParent` is removed.
 
 ## v0.5.1: review fixes
 
