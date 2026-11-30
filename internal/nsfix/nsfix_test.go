@@ -457,3 +457,43 @@ func TestFix_IgnorableKeepsSourcePrefix(t *testing.T) {
 		t.Fatalf("throw-away prefix kept:\n%s", got)
 	}
 }
+
+// A root prefix that only a child's markup-compatibility attribute names
+// (mc:Choice/@Requires, a child's mc:Ignorable, ProcessContent, ...) is in
+// use: dropping it in favour of the canonical prefix leaves the attribute
+// naming an undeclared prefix.
+func TestFix_ChildMCAttributeKeepsSourcePrefix(t *testing.T) {
+	const (
+		w   = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+		mc  = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+		wps = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+	)
+	root := `<document xmlns="` + w + `" xmlns:mc="` + mc + `" xmlns:wps2="` + wps + `"><body>`
+	for _, tc := range []struct{ name, child string }{
+		{"Requires", `<mc:AlternateContent><mc:Choice Requires="wps2"></mc:Choice></mc:AlternateContent>`},
+		{"Requires single-quoted", `<mc:AlternateContent><mc:Choice Requires='w wps2'></mc:Choice></mc:AlternateContent>`},
+		{"child Ignorable", `<p mc:Ignorable="wps2"></p>`},
+		{"ProcessContent", `<p mc:ProcessContent="wps2:txbx"></p>`},
+		{"PreserveElements", `<p mc:PreserveElements="wps2:*"></p>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := nsfix.Fix([]byte(root + tc.child + `</body></document>`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(got), `xmlns:wps2="`+wps+`"`) {
+				t.Fatalf("wps2, named by a child's %s, is not declared:\n%s", tc.name, got)
+			}
+		})
+	}
+
+	// A prefix that appears only in an ordinary attribute value names
+	// nothing, so it still yields to the canonical prefix.
+	got, err := nsfix.Fix([]byte(root + `<p val="wps2"></p></body></document>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), `xmlns:wps2=`) {
+		t.Fatalf("wps2, named by no prefix-list attribute, kept:\n%s", got)
+	}
+}

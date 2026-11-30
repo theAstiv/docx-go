@@ -30,6 +30,7 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 ### Fixed
 
 - `New()` writes Word's default styles (Normal, Default Paragraph Font, Normal Table), with no formatting of their own. A document that never added a style had a styles part with no styles, which is valid but which LibreOffice 26.8 (Gotenberg 8.40) failed to convert, returning an error. Text looks the same as before.
+- Saving no longer drops a namespace declaration that only a markup-compatibility attribute below the root refers to, such as the `wps2` of `<mc:Choice Requires="wps2">` (also a child's `mc:Ignorable`, `ProcessContent`, `MustUnderstand`, `PreserveElements` and `PreserveAttributes`). When the document declared the namespace under a prefix other than the usual one, saving replaced it with the usual prefix and left the attribute naming an undeclared prefix, so a reader could no longer tell which namespace the content requires.
 
 ## v0.5.2: v0.5.1 follow-ups
 

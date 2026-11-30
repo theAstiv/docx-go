@@ -170,8 +170,9 @@ func buildTag(w *bytes.Buffer, se xml.StartElement, rest []byte) {
 
 	// Step 1. A prefix the source declares twice (malformed) keeps its first
 	// binding.
+	mcRefs := mcPrefixRefs(rest)
 	for _, d := range srcDecls {
-		if _, taken := declared[d.pfx]; taken || !prefixUsed(d.pfx, se, rest) {
+		if _, taken := declared[d.pfx]; taken || (!mcRefs[d.pfx] && !prefixUsed(d.pfx, se, rest)) {
 			continue
 		}
 		declare(d.pfx, d.uri)
@@ -295,6 +296,51 @@ func prefixUsed(pfx string, se xml.StartElement, rest []byte) bool {
 		}
 	}
 	return false
+}
+
+// mcPrefixAttrs are the markup-compatibility attributes whose value lists
+// prefixes ("w14 wps") or prefixed names ("wps:txbx", "w14:*"). On the root
+// prefixUsed finds them; below it they are found by mcPrefixRefs.
+var mcPrefixAttrs = []string{
+	"Requires", "Ignorable", "ProcessContent", "MustUnderstand",
+	"PreserveElements", "PreserveAttributes",
+}
+
+// mcPrefixRefs returns the prefixes that markup-compatibility attributes in
+// the child bytes name, such as the "wps" of <mc:Choice Requires="wps">.
+// Requires is unqualified and the others carry the mc prefix the source
+// chose, so an attribute is matched by its local name after a space or a
+// colon. A match inside text content only keeps a declaration, which is
+// harmless.
+func mcPrefixRefs(rest []byte) map[string]bool {
+	refs := map[string]bool{}
+	for _, name := range mcPrefixAttrs {
+		key := []byte(name + "=")
+		for i := 0; ; {
+			j := bytes.Index(rest[i:], key)
+			if j < 0 {
+				break
+			}
+			at := i + j
+			i = at + len(key)
+			if at == 0 || (rest[at-1] != ' ' && rest[at-1] != ':' && rest[at-1] != '\t' && rest[at-1] != '\n' && rest[at-1] != '\r') {
+				continue
+			}
+			if i >= len(rest) || (rest[i] != '"' && rest[i] != '\'') {
+				continue
+			}
+			end := bytes.IndexByte(rest[i+1:], rest[i])
+			if end < 0 {
+				break
+			}
+			for _, f := range strings.Fields(string(rest[i+1 : i+1+end])) {
+				pfx, _, _ := strings.Cut(f, ":")
+				refs[pfx] = true
+			}
+			i += 1 + end
+		}
+	}
+	return refs
 }
 
 // stripRedundantRootNS removes xmlns="rootNS" from child-element start tags,
