@@ -1,9 +1,13 @@
 package wml
 
 import (
+	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
 	"math"
+	"slices"
 
 	"github.com/theAstiv/docx-go/internal/oxml/ns"
 	"github.com/theAstiv/docx-go/internal/oxml/raw"
@@ -315,6 +319,121 @@ func (s *CT_SectPr) RemoveHeaderRef(typ HdrFtrType) {
 // RemoveFooterRef removes any existing w:footerReference with the given type.
 func (s *CT_SectPr) RemoveFooterRef(typ HdrFtrType) {
 	removeHdrFtrRef(&s.raw, ns.Qn("w:footerReference"), typ)
+}
+
+// SetHdrFtrRef makes relID the section's only header reference of type typ
+// (footer reference when footer is set): every reference of that kind and
+// type goes (one without w:type counts as the default type), and the new one
+// is placed with the other references, ahead of the rest of the section
+// properties.
+func (s *CT_SectPr) SetHdrFtrRef(footer bool, typ HdrFtrType, relID string) {
+	s.RemoveHdrFtrRefs(footer, typ)
+	name := ns.Qn("w:headerReference")
+	if footer {
+		name = ns.Qn("w:footerReference")
+	}
+	s.insertHdrFtrRef(buildHdrFtrRef(name, typ, relID))
+}
+
+// RemoveHdrFtrRefs removes every header reference of type typ (footer
+// reference when footer is set); one without w:type counts as the default
+// type.
+func (s *CT_SectPr) RemoveHdrFtrRefs(footer bool, typ HdrFtrType) {
+	name := ns.Qn("w:headerReference")
+	if footer {
+		name = ns.Qn("w:footerReference")
+	}
+	s.raw = slices.DeleteFunc(s.raw, func(c *raw.RawElement) bool {
+		return c.QName == name && refType(c) == typ
+	})
+}
+
+// HdrFtrRefIDs returns the relationship ids (r:id) of the header and footer
+// references blocks hold at any depth: in the section breaks of top-level
+// paragraphs, and in raw content too. Each id is listed once, in the order
+// found. It reads the marshalled token stream, the one CloneFixup rewrites.
+func HdrFtrRefIDs(blocks []BlockElement) (headers, footers []string, err error) {
+	seen := map[[2]string]bool{}
+	for _, b := range blocks {
+		var buf bytes.Buffer
+		enc := xml.NewEncoder(&buf)
+		if err := b.MarshalXML(enc, xml.StartElement{}); err != nil {
+			return nil, nil, fmt.Errorf("wml: header references: %w", err)
+		}
+		if err := enc.Flush(); err != nil {
+			return nil, nil, fmt.Errorf("wml: header references: %w", err)
+		}
+		dec := xml.NewDecoder(bytes.NewReader(buf.Bytes()))
+		for {
+			tok, err := dec.Token()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return nil, nil, fmt.Errorf("wml: header references: %w", err)
+			}
+			se, ok := tok.(xml.StartElement)
+			if !ok || (se.Name != ns.Qn("w:headerReference") && se.Name != ns.Qn("w:footerReference")) {
+				continue
+			}
+			id := attrNS(se.Attr, ns.R, "id")
+			k := [2]string{se.Name.Local, id}
+			if id == "" || seen[k] {
+				continue
+			}
+			seen[k] = true
+			if se.Name.Local == "headerReference" {
+				headers = append(headers, id)
+			} else {
+				footers = append(footers, id)
+			}
+		}
+	}
+	return headers, footers, nil
+}
+
+// StartType returns how the section starts (w:type/@w:val): "nextPage"
+// when it says nothing, as the schema defines.
+func (s *CT_SectPr) StartType() string {
+	if t := rawFindChild(s.raw, ns.Qn("w:type")); t != nil {
+		if v := attrNS(t.Attrs, ns.W, "val"); v != "" {
+			return v
+		}
+	}
+	return "nextPage"
+}
+
+// refType returns the w:type of a header or footer reference; a reference
+// without one is of the default type.
+func refType(r *raw.RawElement) HdrFtrType {
+	if v := attrNS(r.Attrs, ns.W, "type"); v != "" {
+		return HdrFtrType(v)
+	}
+	return HdrFtrDefault
+}
+
+// RemoveRevision removes the section's tracked property change
+// (w:sectPrChange), whose id belongs to the document it came from: a copy of
+// the section properties placed elsewhere must not carry it.
+func (s *CT_SectPr) RemoveRevision() {
+	rawRemoveAll(&s.raw, ns.Qn("w:sectPrChange"))
+}
+
+// RemovePageNumberRestart removes w:pgNumType/@w:start, so the section's
+// page numbers continue from the section before it instead of restarting.
+func (s *CT_SectPr) RemovePageNumberRestart() {
+	pg := rawFindChild(s.raw, ns.Qn("w:pgNumType"))
+	if pg == nil {
+		return
+	}
+	kept := pg.Attrs[:0]
+	for _, a := range pg.Attrs {
+		if a.Name.Local == "start" && (a.Name.Space == ns.W || a.Name.Space == "") {
+			continue
+		}
+		kept = append(kept, a)
+	}
+	pg.Attrs = kept
 }
 
 // hdrFtrRefs extracts all header/footer references of the given element QName.

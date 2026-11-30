@@ -49,6 +49,18 @@ type noteRoot interface {
 	MarshalXML(e *xml.Encoder, start xml.StartElement) error
 }
 
+// rootAttrs returns the attributes of the part's root element (its
+// namespace declarations), or nil when the part is broken.
+func (st *notesState) rootAttrs() *[]xml.Attr {
+	switch r := st.root.(type) {
+	case *wml.CT_Footnotes:
+		return &r.Attrs
+	case *wml.CT_Endnotes:
+		return &r.Attrs
+	}
+	return nil
+}
+
 // notesIndex returns the slot of kind in Package.notes, or -1 for comments.
 func notesIndex(kind NoteKind) int {
 	switch kind {

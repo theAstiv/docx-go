@@ -2,23 +2,28 @@ package parts
 
 import (
 	"crypto/sha256"
+	"encoding/xml"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/theAstiv/docx-go/internal/opc"
 	"github.com/theAstiv/docx-go/internal/oxml/wml"
 )
 
-// Snapshot is a copy of what adding images, links, styles and list
-// definitions changes in a package: the OPC parts, relationships and content
-// types, the media index, the styles, and the numbering part's lists of
-// definitions. Taken by Package.Snapshot, put back by Package.Restore.
+// Snapshot is a copy of what adding images, links, styles, list definitions,
+// header and footer parts and notes changes in a package: the OPC parts,
+// relationships and content types, the media index, the styles, the
+// numbering part's lists of definitions, the lists of header and footer
+// parts, the settings, and the notes parts' lists of notes and root
+// attributes. Taken by Package.Snapshot, put back by Package.Restore.
 //
-// It does not cover the document, header, footer and note trees, the
-// settings part, edits inside an existing list definition, or the core
-// properties: templating works on copies of the trees and swaps them in only
-// on success, and never edits the others in place; a numbering copy
-// (NumberingPlan.Apply) only adds definitions.
+// It does not cover the document tree, the content of existing header,
+// footer and note trees, edits inside an existing list definition, or the
+// core properties: templating works on copies of the trees and swaps them in
+// only on success, a numbering copy (NumberingPlan.Apply) only adds
+// definitions, and a section copy (SectionPlan) only adds header, footer and
+// note trees, and edits the document tree last.
 type Snapshot struct {
 	opc       *opc.Snapshot
 	styles    *stylesSnapshot // nil when the package has no styles part
@@ -26,8 +31,21 @@ type Snapshot struct {
 	imgByHash map[[sha256.Size]byte]string
 	// notes records which notes parts were parsed or created and whether
 	// they were marked for saving. Their trees are not copied: templating
-	// fills copies of them and swaps them in only on success.
-	notes [2]*notesState
+	// fills copies of them and swaps them in only on success. noteLists and
+	// noteAttrs record each parsed part's list of notes and root attributes,
+	// which a note copy (SectionPlan) appends to and merges into.
+	notes     [2]*notesState
+	noteLists [2][]*wml.CT_FtnEdn
+	noteAttrs [2][]xml.Attr
+	// headers and footers are the package's lists of parts; their trees are
+	// not copied.
+	headers []*HeaderEntry
+	footers []*FooterEntry
+	// settings is the settings part (nil when there was none), its path,
+	// and a copy of its content, put back into the same object.
+	settings     *SettingsPart
+	setPath      string
+	settingsVals *wml.CT_Settings
 }
 
 // numberingSnapshot records the numbering part (nil when the package had
@@ -52,11 +70,18 @@ type stylesSnapshot struct {
 // Snapshot records the package's current state.
 func (p *Package) Snapshot() (*Snapshot, error) {
 	s := &Snapshot{
-		opc:       p.pkg.Snapshot(),
-		styles:    nil,
-		numbering: numberingSnapshot{part: p.NumPart, path: p.numPath, lists: wml.NumberingLists{}},
-		imgByHash: maps.Clone(p.imgByHash),
-		notes:     [2]*notesState{},
+		opc:          p.pkg.Snapshot(),
+		styles:       nil,
+		numbering:    numberingSnapshot{part: p.NumPart, path: p.numPath, lists: wml.NumberingLists{}},
+		imgByHash:    maps.Clone(p.imgByHash),
+		notes:        [2]*notesState{},
+		noteLists:    [2][]*wml.CT_FtnEdn{},
+		noteAttrs:    [2][]xml.Attr{},
+		headers:      slices.Clone(p.Headers),
+		footers:      slices.Clone(p.Footers),
+		settings:     p.SetPart,
+		setPath:      p.setPath,
+		settingsVals: nil,
 	}
 	if p.NumPart != nil {
 		s.numbering.lists = p.NumPart.CT().Lists()
@@ -65,7 +90,20 @@ func (p *Package) Snapshot() (*Snapshot, error) {
 		if st != nil {
 			c := *st
 			s.notes[i] = &c
+			if st.notes != nil {
+				s.noteLists[i] = slices.Clone(*st.notes)
+			}
+			if a := st.rootAttrs(); a != nil {
+				s.noteAttrs[i] = slices.Clone(*a)
+			}
 		}
+	}
+	if p.SetPart != nil && p.SetPart.ct != nil {
+		v, err := wml.Clone(p.SetPart.ct)
+		if err != nil {
+			return nil, fmt.Errorf("parts: snapshot settings: %w", err)
+		}
+		s.settingsVals = v
 	}
 	if p.StyPart != nil && p.StyPart.styles != nil {
 		st, err := snapshotStyles(p.StyPart.styles)
@@ -113,15 +151,39 @@ func (p *Package) Restore(s *Snapshot) {
 		p.NumPart.CT().SetLists(s.numbering.lists)
 	}
 	p.imgByHash = maps.Clone(s.imgByHash)
-	// A notes part created since is dropped with its relationship and
-	// content type (restored above); one loaded since stays loaded, as its
-	// bytes did not change.
+	// A notes part parsed then gets its list of notes and root attributes
+	// back; one created or parsed since is dropped (it is parsed again from
+	// its bytes on next use).
 	for i, st := range s.notes {
 		switch {
 		case st != nil && p.notes[i] != nil:
 			*p.notes[i] = *st
-		case st == nil && p.notes[i] != nil && p.pkg.Part(p.notes[i].path) == nil:
-			p.notes[i] = nil // created since: it has no bytes yet
+			if st.notes != nil {
+				*st.notes = slices.Clone(s.noteLists[i])
+			}
+			if a := st.rootAttrs(); a != nil {
+				*a = slices.Clone(s.noteAttrs[i])
+			}
+		case st == nil && p.notes[i] != nil:
+			// Created since (it has no bytes yet, and its relationship and
+			// content type went with the OPC restore), or parsed since and
+			// perhaps edited: either way the part's bytes are what it was.
+			p.notes[i] = nil
+		}
+	}
+	// Header and footer parts added since go (their relationships and
+	// content types went with the OPC restore); the trees of the ones that
+	// were there are left alone.
+	p.Headers, p.Footers = slices.Clone(s.headers), slices.Clone(s.footers)
+	// A settings part created since goes; an existing one gets its content
+	// back, in the same object.
+	p.SetPart, p.setPath = s.settings, s.setPath
+	if p.SetPart != nil && s.settingsVals != nil {
+		*p.SetPart.ct = *s.settingsVals
+		// The copy stays the snapshot's: a second Restore must find it as
+		// it was.
+		if v, err := wml.Clone(s.settingsVals); err == nil {
+			s.settingsVals = v
 		}
 	}
 	// The cached id scan may hold ids added since; drop it so the next

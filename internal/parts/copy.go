@@ -67,6 +67,12 @@ type Copier struct {
 	// rels maps a relationship of a source part to the one made for it on a
 	// target part.
 	rels map[copyKey]string
+	// hdrFtr maps a source header or footer part (lower case) to the
+	// relationship id of its copy on the target's main document
+	// (copysections.go); blank holds the ids of the empty header and footer
+	// parts made for sections that show none (index 0 header, 1 footer).
+	hdrFtr map[string]string
+	blank  [2]string
 }
 
 type copyKey struct{ srcPart, dstPart, id string }
@@ -75,7 +81,10 @@ type copyKey struct{ srcPart, dstPart, id string }
 // package (a document appended to itself): parts are then copied beside the
 // originals, and images reuse theirs.
 func NewCopier(dst, src *Package) *Copier {
-	return &Copier{dst: dst, src: src, parts: map[string]string{}, rels: map[copyKey]string{}}
+	return &Copier{
+		dst: dst, src: src, parts: map[string]string{}, rels: map[copyKey]string{},
+		hdrFtr: map[string]string{}, blank: [2]string{},
+	}
 }
 
 // RelMap returns the function for wml.CloneFixup.RelMap when content of the

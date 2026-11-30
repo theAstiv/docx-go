@@ -353,14 +353,18 @@ func (c *Copier) ApplyStyles(pl *StylePlan, numMap map[int64]int64) error {
 		StripParaIDs:       false,
 		DropBookmarks:      false,
 		DropCommentAnchors: false,
+		DropSectPr:         false,
 		NextDocPrID:        nil,
 		Revisions:          nil,
 		RelMap:             nil,
 		StyleMap:           pl.Map,
 		NumMap:             numMap,
 		Prefixes:           pl.prefixes,
+		FootnoteMap:        nil,
+		EndnoteMap:         nil,
 		DroppedComments:    0,
 		NoteRefs:           0,
+		DroppedNoteRefs:    0,
 		DroppedRels:        0,
 	}
 	added := make([]*wml.CT_Style, 0, len(pl.Copies))
