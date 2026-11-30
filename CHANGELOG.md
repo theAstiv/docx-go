@@ -8,6 +8,7 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 
 - The round-trip tests now fail on an element that declares the same namespace prefix, or the default namespace, twice (`xmlns:w14="…" xmlns:w14="…"`). Go's XML decoder accepts such a file, but Word, .NET and libxml2 reject it, so the tests could not have caught a marshaller writing one (as nsfix did before v0.5.1).
 - Deleting a part inside the package layer also removes its relationships when they could not be parsed, or when their source name differs from the part's in case. They used to be left behind, and Save wrote them as a `_rels/<name>.rels` entry for a part that no longer exists. No public API deletes parts yet.
+- Saving no longer drops attributes of `w:style`, `w:docDefaults`, `w:rPrDefault` and `w:pPrDefault` that docx-go does not model, such as extension attributes in other namespaces. An attribute in another namespace with the same local name as a modelled one (`x:type` on a style) is kept as written; it used to replace the style's `w:type`.
 
 ## v0.5.1: review fixes
 

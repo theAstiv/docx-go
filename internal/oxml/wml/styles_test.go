@@ -182,6 +182,51 @@ func TestCT_Style_OnOffAttrsEdited(t *testing.T) {
 	}
 }
 
+// Attributes w:style does not model (extensions in other namespaces, ones
+// Word adds, a namesake of a modelled attribute in another namespace) are
+// written back unchanged, after the modelled ones.
+func TestCT_Style_UnmodelledAttrsKept(t *testing.T) {
+	src := `<w:style xmlns:w="` + ns.W + `" xmlns:x="http://example.com/x" w:type="paragraph" w:default="1"` +
+		` w:styleId="X" w:customStyle="1" x:type="ext" x:flag="on" w:future="7"><w:name w:val="X"/></w:style>`
+	s := new(wml.CT_Style)
+	if err := roundtrip.Fidelity(s, []byte(src)); err != nil {
+		t.Fatal(err)
+	}
+	if s.Type != "paragraph" || s.StyleID != "X" || !s.Default || !s.CustomStyle {
+		t.Errorf("modelled attrs: type=%q id=%q default=%v custom=%v", s.Type, s.StyleID, s.Default, s.CustomStyle)
+	}
+	roundtrip.VerifyBytes[*wml.CT_Style](t, []byte(src), styleName)
+
+	// The marshalled order is fixed: modelled attributes, then the others
+	// in source order.
+	out, err := xml.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := regexp.MustCompile(`\s(?:[\w-]+:)?(type|styleId|default|customStyle|flag|future)="([^"]*)"`).FindAllStringSubmatch(string(out), -1)
+	var names []string
+	for _, m := range got {
+		names = append(names, m[1]+"="+m[2])
+	}
+	if want := "type=paragraph styleId=X default=1 customStyle=1 type=ext flag=on future=7"; strings.Join(names, " ") != want {
+		t.Errorf("attribute order = %v, want %s\n%s", names, want, out)
+	}
+	if bytes.Contains(out, []byte("_xmlns")) {
+		t.Errorf("namespace declaration kept as an attribute:\n%s", out)
+	}
+}
+
+// w:docDefaults and its wrappers keep attributes they do not model.
+func TestCT_Styles_DocDefaults_AttrsKept(t *testing.T) {
+	src := `<w:styles xmlns:w="` + ns.W + `" xmlns:x="http://example.com/x"><w:docDefaults x:a="1">` +
+		`<w:rPrDefault x:b="2"><w:rPr><w:sz w:val="22"/></w:rPr></w:rPrDefault>` +
+		`<w:pPrDefault x:c="3"/></w:docDefaults></w:styles>`
+	if err := roundtrip.Fidelity(new(wml.CT_Styles), []byte(src)); err != nil {
+		t.Fatal(err)
+	}
+	roundtrip.VerifyBytes[*wml.CT_Styles](t, []byte(src), stylesName)
+}
+
 func TestCT_Style_UnknownPreChildKept(t *testing.T) {
 	src := `<w:style xmlns:w="` + ns.W + `" w:type="paragraph" w:styleId="X">` +
 		`<w:name w:val="X"/><w:rsid w:val="00AB12CD"/><w:pPr/></w:style>`

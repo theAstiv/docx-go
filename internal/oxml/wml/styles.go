@@ -133,6 +133,10 @@ type CT_Style struct {
 	// read, written back while they still mean Default and CustomStyle, so
 	// "on" or an explicit "0" round-trips unchanged.
 	defaultSrc, customSrc string
+	// ExtraAttrs preserves the attributes not modelled above (extension
+	// attributes, ones Word adds) for round-trip fidelity. They are written
+	// after the modelled attributes, in source order.
+	ExtraAttrs []xml.Attr
 	// Name is the human-readable w:name/@w:val.
 	Name string
 	// PPr holds paragraph properties for paragraph-type styles.
@@ -162,6 +166,7 @@ func (s *CT_Style) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	if v := onOffAttr(s.CustomStyle, s.customSrc); v != "" {
 		start.Attr = append(start.Attr, xml.Attr{Name: ns.Qn("w:customStyle"), Value: v})
 	}
+	start.Attr = append(start.Attr, s.ExtraAttrs...)
 	if err := e.EncodeToken(start); err != nil {
 		return fmt.Errorf("wml: CT_Style start: %w", err)
 	}
@@ -222,6 +227,7 @@ func (s *CT_Style) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	s.CustomStyle = false
 	s.defaultSrc = ""
 	s.customSrc = ""
+	s.ExtraAttrs = nil
 	s.Name = ""
 	s.PPr = nil
 	s.RPr = nil
@@ -231,17 +237,22 @@ func (s *CT_Style) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 		if isNSDecl(a) {
 			continue
 		}
-		switch a.Name.Local {
-		case "styleId":
+		// Only W-namespace (or unqualified) names are the modelled
+		// attributes; a namesake in another namespace is an extension.
+		modelled := a.Name.Space == ns.W || a.Name.Space == ""
+		switch {
+		case modelled && a.Name.Local == "styleId":
 			s.StyleID = a.Value
-		case "type":
+		case modelled && a.Name.Local == "type":
 			s.Type = a.Value
-		case "default":
+		case modelled && a.Name.Local == "default":
 			s.defaultSrc = a.Value
 			s.Default, _ = common.ParseOnOff(a.Value)
-		case "customStyle":
+		case modelled && a.Name.Local == "customStyle":
 			s.customSrc = a.Value
 			s.CustomStyle, _ = common.ParseOnOff(a.Value)
+		default:
+			s.ExtraAttrs = append(s.ExtraAttrs, a)
 		}
 	}
 	// pprSeen tracks whether we have already consumed a w:pPr or w:rPr child.
