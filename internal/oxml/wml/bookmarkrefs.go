@@ -152,47 +152,78 @@ var argSwitches = map[string]string{
 // field records the bookmark a field instruction points at, if any.
 func (r *refScanner) field(instr string) {
 	toks := fieldTokens(instr)
+	if i := fieldBookmark(toks); i >= 0 {
+		r.add(toks[i].text)
+	}
+}
+
+// fieldBookmark returns the index of the token of a field instruction that
+// names the bookmark the field points at, or -1.
+func fieldBookmark(toks []fieldToken) int {
 	if len(toks) == 0 || toks[0].quoted || toks[0].isSwitch {
-		return
+		return -1
 	}
 	name := strings.ToUpper(toks[0].text)
 	args, known := argSwitches[name]
-	rest := toks[1:]
 	if !known {
 		if fieldNames[name] || !isBookmarkWord(toks[0].text) {
-			return
+			return -1
 		}
 		// A bare bookmark name: Word reads the field as a REF.
-		r.add(toks[0].text)
-		return
+		return 0
 	}
-	var positional []string
-	location := ""
-	for i := 0; i < len(rest); i++ {
-		t := rest[i]
+	positional, location := -1, -1
+	for i := 1; i < len(toks); i++ {
+		t := toks[i]
 		if !t.isSwitch {
-			positional = append(positional, t.text)
+			if positional < 0 {
+				positional = i
+			}
 			continue
 		}
 		takesArg := strings.ContainsAny(t.text, "*#@") ||
 			(len(t.text) == 1 && strings.Contains(args, strings.ToLower(t.text)))
-		if !takesArg || i+1 >= len(rest) || rest[i+1].isSwitch {
+		if !takesArg || i+1 >= len(toks) || toks[i+1].isSwitch {
 			continue
 		}
 		i++
 		if name == "HYPERLINK" && strings.EqualFold(t.text, "l") {
-			location = rest[i].text
+			location = i
 		}
 	}
 	switch {
 	case name == "HYPERLINK":
 		// With an address, \l names a place in that other document.
-		if location != "" && (len(positional) == 0 || positional[0] == "") {
-			r.add(location)
+		if location >= 0 && toks[location].text != "" && (positional < 0 || toks[positional].text == "") {
+			return location
 		}
-	case len(positional) > 0 && positional[0] != "":
-		r.add(positional[0])
+	case positional >= 0 && toks[positional].text != "":
+		return positional
 	}
+	return -1
+}
+
+// RenameFieldBookmark returns instr, a field instruction, with the bookmark
+// it points at (as ReferencedBookmarks reads it: REF, PAGEREF, NOTEREF,
+// HYPERLINK \l, or a bare bookmark name) renamed through names, whose keys
+// are folded with FoldBookmarkName. The rest of the instruction is kept
+// byte for byte; an instruction naming no bookmark in names is returned
+// unchanged.
+func RenameFieldBookmark(instr string, names map[string]string) string {
+	if len(names) == 0 {
+		return instr
+	}
+	toks := fieldTokens(instr)
+	i := fieldBookmark(toks)
+	if i < 0 {
+		return instr
+	}
+	to, ok := names[FoldBookmarkName(toks[i].text)]
+	if !ok {
+		return instr
+	}
+	rs := []rune(instr)
+	return string(rs[:toks[i].start]) + to + string(rs[toks[i].end:])
 }
 
 // isBookmarkWord reports whether s can be a bookmark name: a letter or
@@ -213,6 +244,9 @@ type fieldToken struct {
 	text     string
 	quoted   bool
 	isSwitch bool // text is the switch character(s) after the backslash
+	// start and end are the rune offsets of the token's text in the
+	// instruction (inside the quotes, for a quoted argument).
+	start, end int
 }
 
 // fieldTokens splits a field instruction into words, quoted arguments and
@@ -230,6 +264,7 @@ func fieldTokens(instr string) []fieldToken {
 		case c == '"' || c == '“' || c == '”':
 			var b strings.Builder
 			i++
+			start := i
 			for i < len(rs) && rs[i] != '"' && rs[i] != '“' && rs[i] != '”' {
 				if rs[i] == '\\' && i+1 < len(rs) && (rs[i+1] == '"' || rs[i+1] == '\\') {
 					i++
@@ -237,12 +272,13 @@ func fieldTokens(instr string) []fieldToken {
 				b.WriteRune(rs[i])
 				i++
 			}
+			end := min(i, len(rs))
 			i++ // closing quote
-			toks = append(toks, fieldToken{text: b.String(), quoted: true, isSwitch: false})
+			toks = append(toks, fieldToken{text: b.String(), quoted: true, isSwitch: false, start: start, end: end})
 		case c == '\\':
 			i++
 			if i < len(rs) && !unicode.IsSpace(rs[i]) {
-				toks = append(toks, fieldToken{text: string(rs[i]), quoted: false, isSwitch: true})
+				toks = append(toks, fieldToken{text: string(rs[i]), quoted: false, isSwitch: true, start: i, end: i + 1})
 				i++
 			}
 		default:
@@ -251,7 +287,7 @@ func fieldTokens(instr string) []fieldToken {
 				rs[i] != '“' && rs[i] != '”' {
 				i++
 			}
-			toks = append(toks, fieldToken{text: string(rs[start:i]), quoted: false, isSwitch: false})
+			toks = append(toks, fieldToken{text: string(rs[start:i]), quoted: false, isSwitch: false, start: start, end: i})
 		}
 	}
 	return toks

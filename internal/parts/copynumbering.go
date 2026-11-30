@@ -325,6 +325,8 @@ func (pl *NumberingPlan) Apply(opts NumberingCopyOptions) error {
 		DropSectPr:         false,
 		NextDocPrID:        opts.NextDocPrID,
 		Revisions:          nil,
+		RenumberBookmarks:  false,
+		BookmarkNames:      nil,
 		RelMap:             c.RelMap(c.src.numPath, c.dst.numPath),
 		StyleMap:           opts.StyleMap,
 		NumMap:             nil,

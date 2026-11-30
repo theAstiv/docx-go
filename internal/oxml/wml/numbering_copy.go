@@ -1,11 +1,7 @@
 package wml
 
 import (
-	"bytes"
 	"encoding/xml"
-	"errors"
-	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,47 +15,6 @@ import (
 // keep most children raw; these read and rewrite the few that name other
 // definitions: w:nsid, w:styleLink, w:numStyleLink, w:lvlPicBulletId, and the
 // w:numPicBullet pictures.
-
-// NumIDsInBlocks returns the w:numId values blocks refer to, in typed and raw
-// content alike (paragraphs in cells, content controls, text boxes, and the
-// old properties of a tracked w:pPrChange), sorted and without duplicates.
-func NumIDsInBlocks(blocks []BlockElement) ([]int64, error) {
-	seen := map[int64]bool{}
-	var buf bytes.Buffer
-	for _, b := range blocks {
-		buf.Reset()
-		enc := xml.NewEncoder(&buf)
-		if err := b.MarshalXML(enc, xml.StartElement{}); err != nil {
-			return nil, fmt.Errorf("wml: numIds: %w", err)
-		}
-		if err := enc.Flush(); err != nil {
-			return nil, fmt.Errorf("wml: numIds: %w", err)
-		}
-		d := xml.NewDecoder(bytes.NewReader(buf.Bytes()))
-		for {
-			tok, err := d.Token()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return nil, fmt.Errorf("wml: numIds: %w", err)
-			}
-			se, ok := tok.(xml.StartElement)
-			if !ok || se.Name != ns.Qn("w:numId") {
-				continue
-			}
-			if n := parseInt64Ptr(strings.TrimSpace(attrNS(se.Attr, ns.W, "val"))); n != nil {
-				seen[*n] = true
-			}
-		}
-	}
-	out := make([]int64, 0, len(seen))
-	for n := range seen {
-		out = append(out, n)
-	}
-	slices.Sort(out)
-	return out, nil
-}
 
 // ── CT_AbstractNum ───────────────────────────────────────────────────────────
 

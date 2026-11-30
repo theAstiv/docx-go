@@ -62,6 +62,20 @@ type CloneFixup struct {
 	// one, so range starts and ends, and a move's source and destination,
 	// stay paired.
 	Revisions func() *RevisionIDs
+	// RenumberBookmarks gives every w:bookmarkStart and w:bookmarkEnd a
+	// fresh annotation id from the Revisions allocator, which must then be
+	// set. Within one copy (see StartCopy) an old id always maps to the same
+	// new one, so a bookmark's start and end stay paired.
+	RenumberBookmarks bool
+	// BookmarkNames renames bookmarks, and the references to them in the
+	// copy: internal hyperlinks (w:hyperlink/@w:anchor) and the bookmark a
+	// field instruction names (RenameFieldBookmark), in w:instrText and
+	// w:fldSimple/@w:instr. Keys are old names folded with
+	// FoldBookmarkName; values are the new names. An instruction split
+	// across several w:instrText elements is read one element at a time, so
+	// a bookmark name is renamed only where its element holds the field name
+	// before it, or the name alone.
+	BookmarkNames map[string]string
 
 	// The fields below move a copy into another package (clone_remap.go).
 	// Nil means no remapping.
@@ -103,16 +117,58 @@ type CloneFixup struct {
 
 	// revIDs and moveNames map the current copy's old revision ids and move
 	// names to their new ones.
-	revIDs    map[string]int64
-	moveNames map[string]string
+	revIDs      map[string]int64
+	moveNames   map[string]string
+	bookmarkIDs map[string]int64
 }
 
 // StartCopy begins a new copy: the elements cloned from now on get revision
-// ids and move names of their own, shared with each other but not with the
-// elements of earlier copies. Clone every element of one copy (a loop
-// body) between two StartCopy calls.
+// ids, move names and bookmark ids of their own, shared with each other but
+// not with the elements of earlier copies. Clone every element of one copy
+// (a loop body) between two StartCopy calls.
 func (fx *CloneFixup) StartCopy() {
-	fx.revIDs, fx.moveNames = nil, nil
+	fx.revIDs, fx.moveNames, fx.bookmarkIDs = nil, nil, nil
+}
+
+// bookmarkID returns the copy's new id for an old bookmark id.
+func (fx *CloneFixup) bookmarkID(old string) string {
+	id, ok := fx.bookmarkIDs[old]
+	if !ok {
+		id = fx.Revisions().ID()
+		if fx.bookmarkIDs == nil {
+			fx.bookmarkIDs = map[string]int64{}
+		}
+		fx.bookmarkIDs[old] = id
+	}
+	return strconv.FormatInt(id, 10)
+}
+
+// fixBookmarks renumbers and renames a bookmark start or end, and renames
+// the bookmark an internal hyperlink or a simple field points at.
+func (fx *CloneFixup) fixBookmarks(t xml.StartElement) xml.StartElement {
+	isMark := t.Name == ns.Qn("w:bookmarkStart") || t.Name == ns.Qn("w:bookmarkEnd")
+	renumber := isMark && fx.RenumberBookmarks && fx.Revisions != nil
+	if !renumber && len(fx.BookmarkNames) == 0 {
+		return t
+	}
+	for i, a := range t.Attr {
+		if a.Name.Space != ns.W && a.Name.Space != "" {
+			continue
+		}
+		switch {
+		case renumber && a.Name.Local == "id":
+			t.Attr[i].Value = fx.bookmarkID(a.Value)
+		case len(fx.BookmarkNames) == 0:
+		case t.Name == ns.Qn("w:bookmarkStart") && a.Name.Local == "name",
+			t.Name == ns.Qn("w:hyperlink") && a.Name.Local == "anchor":
+			if to, ok := fx.BookmarkNames[FoldBookmarkName(a.Value)]; ok {
+				t.Attr[i].Value = to
+			}
+		case t.Name == ns.Qn("w:fldSimple") && a.Name.Local == "instr":
+			t.Attr[i].Value = RenameFieldBookmark(a.Value, fx.BookmarkNames)
+		}
+	}
+	return t
 }
 
 // revisionID returns the copy's new id for the old one.
@@ -193,7 +249,8 @@ func (fx *CloneFixup) apply(src []byte) ([]byte, error) {
 	dec := xml.NewDecoder(bytes.NewReader(src))
 	var out bytes.Buffer
 	enc := xml.NewEncoder(&out)
-	skip := 0 // depth inside a dropped element
+	skip := 0  // depth inside a dropped element
+	instr := 0 // depth inside w:instrText
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -218,16 +275,30 @@ func (fx *CloneFixup) apply(src []byte) ([]byte, error) {
 				fx.NoteRefs++
 			}
 			t = fx.fixStart(t)
+			t = fx.fixBookmarks(t)
 			if fx.remaps() {
 				if t, err = fx.remap(t); err != nil {
 					return nil, fmt.Errorf("fix-up: %w", err)
 				}
+			}
+			if t.Name == ns.Qn("w:instrText") {
+				instr++
 			}
 			tok = t
 		case xml.EndElement:
 			if skip > 0 {
 				skip--
 				continue
+			}
+			if t.Name == ns.Qn("w:instrText") && instr > 0 {
+				instr--
+			}
+		case xml.CharData:
+			if skip > 0 {
+				continue
+			}
+			if instr > 0 && len(fx.BookmarkNames) > 0 {
+				tok = xml.CharData(RenameFieldBookmark(string(t), fx.BookmarkNames))
 			}
 		default:
 			if skip > 0 {

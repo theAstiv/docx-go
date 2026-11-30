@@ -34,7 +34,9 @@ func numMarshal(t *testing.T, el interface {
 	return buf.String()
 }
 
-func TestNumIDsInBlocks(t *testing.T) {
+// StyleRefs finds the list ids that numbering copies need, in typed and raw
+// content alike.
+func TestStyleRefs_NumIDsInBlocks(t *testing.T) {
 	body := numDecode(t, new(wml.CT_Body), `<w:body `+wNS+`>`+
 		`<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr></w:p>`+
 		// a tracked change keeps the old numbering in w:pPrChange
@@ -45,12 +47,13 @@ func TestNumIDsInBlocks(t *testing.T) {
 		`<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="100"/></w:tblGrid><w:tr><w:tc>`+
 		`<w:p><w:pPr><w:numPr><w:numId w:val="3"/></w:numPr></w:pPr></w:p></w:tc></w:tr></w:tbl>`+
 		`</w:body>`)
-	got, err := wml.NumIDsInBlocks(body.Children)
-	if err != nil {
+	var refs wml.StyleRefs
+	if err := refs.ScanBlocks(body.Children); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got, []int64{0, 3, 5, 9}) {
-		t.Errorf("NumIDsInBlocks = %v, want [0 3 5 9]", got)
+	// 0 ("no list") is left out; ids come once, in the order found.
+	if !slices.Equal(refs.NumIDs, []int64{3, 5, 9}) {
+		t.Errorf("StyleRefs.NumIDs = %v, want [3 5 9]", refs.NumIDs)
 	}
 }
 
