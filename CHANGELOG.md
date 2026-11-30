@@ -2,7 +2,13 @@
 
 docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the public API may change between minor versions.** Requires Go ≥ 1.23.
 
-## Unreleased
+## v0.5.2: v0.5.1 follow-ups
+
+Fixes for the defects found while fixing the v0.5.1 review findings. Templates written with Track Changes on now fill without duplicate revision ids, deleting a comment no longer leaves its entries in Word's newer comment parts, bookmark names compare as Word compares them, and saving keeps style attributes docx-go does not model. Both Word-facing fixes were checked in Word on files Word wrote. Stacked row ranges in templates are up to 20 times faster.
+
+### Breaking
+
+- `Paragraph.AddBookmark` compares names ignoring case, as Word does. `AddBookmark("Intro")` succeeded when the document already had `intro` (in any story, including raw content and footnotes), which Word treats as the same bookmark; it now fails with `ErrDuplicateBookmark`. The new bookmark keeps its name as written. `Document.Bookmark(name)` returns the bookmark with exactly that name if there is one, else the first whose name differs only in case.
 
 ### Changed
 
@@ -10,20 +16,21 @@ docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the pu
 
 ### Fixed
 
-- The round-trip tests now fail on an element that declares the same namespace prefix, or the default namespace, twice (`xmlns:w14="…" xmlns:w14="…"`). Go's XML decoder accepts such a file, but Word, .NET and libxml2 reject it, so the tests could not have caught a marshaller writing one (as nsfix did before v0.5.1).
-- Deleting a part inside the package layer also removes its relationships when they could not be parsed, or when their source name differs from the part's in case. They used to be left behind, and Save wrote them as a `_rels/<name>.rels` entry for a part that no longer exists. No public API deletes parts yet.
+**Templating**
+
+- Copies made by `{{#each}}` repeated the template's tracked changes with the same revision ids: insertions, deletions and moves (`w:ins`, `w:del`, `w:moveFrom`, `w:moveTo` and the move ranges), formatting changes (`w:rPrChange`, `w:pPrChange`, `w:trPrChange`, `w:tcPrChange`, …), the paragraph mark's revisions and cell revisions (`w:cellIns`, `w:cellDel`, `w:cellMerge`). Duplicate ids are a cause of Word's "unreadable content" warning. Each copy now keeps the tracked changes, so accepting or rejecting them treats every copy alike, with ids no comment, bookmark or other tracked change in the document uses (footnotes, endnotes and comments included). Range starts and ends stay paired, and a move whose source and destination are both in the loop gets a new name per copy.
+- Removing a bookmark no longer warns that a cross-reference points at it when another bookmark in the filled document still has its name in another case (`Target` removed, `TARGET` kept), since the reference resolves to that one.
+
+**Opening and saving files**
+
 - Saving no longer drops attributes of `w:style`, `w:docDefaults`, `w:rPrDefault` and `w:pPrDefault` that docx-go does not model, such as extension attributes in other namespaces. An attribute in another namespace with the same local name as a modelled one (`x:type` on a style) is kept as written; it used to replace the style's `w:type`.
-- Bookmark names are compared ignoring case, as Word compares them. `Paragraph.AddBookmark("Intro")` succeeded when the document already had `intro` (in any story, including raw content and footnotes), which Word treats as the same bookmark; it now fails with `ErrDuplicateBookmark`. The new bookmark keeps its name as written. `Document.Bookmark(name)` returns the bookmark with exactly that name if there is one, else the first whose name differs only in case.
-- Templating: removing a bookmark no longer warns that a cross-reference points at it when another bookmark in the filled document still has its name in another case (`Target` removed, `TARGET` kept), since the reference resolves to that one.
+- Deleting a part inside the package layer also removes its relationships when they could not be parsed, or when their source name differs from the part's in case. They used to be left behind, and Save wrote them as a `_rels/<name>.rels` entry for a part that no longer exists. No public API deletes parts yet.
+- The round-trip tests now fail on an element that declares the same namespace prefix, or the default namespace, twice (`xmlns:w14="…" xmlns:w14="…"`). Go's XML decoder accepts such a file, but Word, .NET and libxml2 reject it, so the tests could not have caught a marshaller writing one (as nsfix did before v0.5.1).
 
 **Editing**
 
 - `Row.Remove` and `Table.InsertRow` find a cell's grid column by the columns cells actually cover. Cells inside a cell-level content control or custom XML element counted as one column whatever their number and `w:gridSpan`, and row-level markup such as a bookmark counted as one. Removing the row where a vertical merge starts could then leave the continuing cell below without a start, or make the wrong cell the new start. `InsertRow` left out the neighbour's cells that sit in a content control (a row of an `sdt` with two cells and one plain cell was copied as one cell); they are now copied as plain cells with their spans and formatting, and join a vertical merge by grid column. A merge that starts inside a content control is passed down on removal; a continuing cell inside one below is not edited.
 - `Remove` that deletes a comment also removes its entries from the Word 2012+ comment parts: `w15:commentEx` in `commentsExtended.xml`, `w16cid:commentId` in `commentsIds.xml`, and `w16cex:commentExtensible` in `commentsExtensible.xml`. They pointed at paragraphs that no longer existed. Each part is found through the main document's relationships, and only the removed entries' bytes change. A reply whose parent is removed but which is still referenced stays, as a top-level comment: its `w15:paraIdParent` is removed.
-
-**Templating**
-
-- Copies made by `{{#each}}` repeated the template's tracked changes with the same revision ids: insertions, deletions and moves (`w:ins`, `w:del`, `w:moveFrom`, `w:moveTo` and the move ranges), formatting changes (`w:rPrChange`, `w:pPrChange`, `w:trPrChange`, `w:tcPrChange`, …), the paragraph mark's revisions and cell revisions (`w:cellIns`, `w:cellDel`, `w:cellMerge`). Duplicate ids are a cause of Word's "unreadable content" warning. Each copy now keeps the tracked changes, so accepting or rejecting them treats every copy alike, with ids no comment, bookmark or other tracked change in the document uses (footnotes, endnotes and comments included). Range starts and ends stay paired, and a move whose source and destination are both in the loop gets a new name per copy.
 
 ## v0.5.1: review fixes
 
