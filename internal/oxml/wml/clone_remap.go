@@ -26,11 +26,15 @@ func (fx *CloneFixup) remaps() bool {
 	return fx.RelMap != nil || fx.StyleMap != nil || fx.NumMap != nil || len(fx.Prefixes) > 0
 }
 
-// styleRefs are the elements whose w:val names a style in content.
+// styleRefs are the elements whose w:val names a style: in content, and in
+// abstract numbering definitions (w:styleLink, w:numStyleLink), which are
+// cloned with the same fix-ups when lists are copied.
 var styleRefs = map[xml.Name]bool{
-	ns.Qn("w:pStyle"):   true,
-	ns.Qn("w:rStyle"):   true,
-	ns.Qn("w:tblStyle"): true,
+	ns.Qn("w:pStyle"):       true,
+	ns.Qn("w:rStyle"):       true,
+	ns.Qn("w:tblStyle"):     true,
+	ns.Qn("w:styleLink"):    true,
+	ns.Qn("w:numStyleLink"): true,
 }
 
 // mcPrefixAttrs are the markup-compatibility attributes whose value lists

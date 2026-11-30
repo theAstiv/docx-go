@@ -65,8 +65,9 @@ type CloneFixup struct {
 	// copy refers to (every attribute in the relationships namespace, and
 	// VML's o:relid).
 	RelMap RelMapFunc
-	// StyleMap renames the style ids of w:pStyle, w:rStyle and w:tblStyle.
-	// Ids it does not hold are kept.
+	// StyleMap renames the style ids of w:pStyle, w:rStyle and w:tblStyle,
+	// and of w:styleLink and w:numStyleLink in list definitions. Ids it does
+	// not hold are kept.
 	StyleMap map[string]string
 	// NumMap renumbers w:numId. Ids it does not hold are kept.
 	NumMap map[int64]int64
