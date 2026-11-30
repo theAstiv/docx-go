@@ -87,6 +87,17 @@ docxfill -placeholders template.docx              # list the template's tags
 
 It exits with status 2 and lists every problem when the template or data has errors, and writes the output only on success.
 
+## Markdown to Word
+
+The [`md2docx`](cmd/md2docx) command converts Markdown (CommonMark plus GitHub tables, strikethrough, task lists and autolinks) to `.docx` with the public API: headings, nested lists, code blocks, tables, links, local images, block quotes. With `-reference`, the output takes its styles, page setup, headers and footers from a document of yours:
+
+```sh
+go install github.com/theAstiv/docx-go/cmd/md2docx@latest
+md2docx -reference company.docx -o report.docx report.md   # "-" reads standard input
+```
+
+It is a module of its own (it uses [goldmark](https://github.com/yuin/goldmark); the library stays dependency-free), tagged separately as `cmd/md2docx/vX.Y.Z`. Links it cannot write (relative paths, other schemes), remote images and raw HTML are reported on standard error.
+
 ## What works
 
 ### Editing existing documents
@@ -146,7 +157,7 @@ docx-go has no layout engine; LibreOffice converts its output to PDF. [`examples
 | v0.5.0 ✅ | Templating: image values, `{{else}}`, formatters (dates, numbers, currency), rich-text values, conditions inside a paragraph; default table widths; hardening for untrusted files and data |
 | v0.5.1 ✅ | Fixes from a review of v0.5.0: template crashes and nesting limits, relationship-target validation, footnote/endnote/comment ids and cleanup, stale proxies |
 | v0.5.2 ✅ | Follow-ups to v0.5.1: tracked changes in template loops, Word 2012+ comment parts, case-insensitive bookmark names, unmodelled style attributes, faster stacked row ranges |
-| v0.6.0 | Appending and merging documents, template includes, footnotes and endnotes, floating images and SVG, a PDF conversion recipe |
+| v0.6.0 | Appending and merging documents, template includes, footnotes and endnotes, floating images and SVG, a PDF conversion recipe, a Markdown converter (`md2docx`) |
 | Later | Threaded comments, resolving style inheritance into effective formatting, REF/HYPERLINK/SEQ fields, bookmarks spanning paragraphs, typed content controls, tracked changes (accept / reject), equations, shapes and charts (kept as they are today) |
 | v1.0 | A stable public API, once the surface above has settled |
 
