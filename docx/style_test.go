@@ -230,12 +230,18 @@ func TestExitGate_StyleEdit(t *testing.T) {
 	}
 }
 
-// TestEnsureBuiltin_ReusesTemplateDefaultStyle models a German template: its
-// default paragraph style has the id "Standard" but the built-in name "Normal".
-// EnsureBuiltin must reuse it rather than add a second default style.
+// TestEnsureBuiltin_ReusesTemplateDefaultStyle uses a German Word document:
+// its default paragraph style has the id "Standard" but the built-in name
+// "Normal". EnsureBuiltin must reuse it rather than add a second default style.
 func TestEnsureBuiltin_ReusesTemplateDefaultStyle(t *testing.T) {
-	loc := docx.New()
-	loc.Styles().AddParagraphStyle("Standard", "Normal", docx.StyleOptions{})
+	data, err := os.ReadFile("../testdata/fixtures/poi/Styles.docx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc := mustOpen(t, data)
+	if loc.Styles().ByID("Normal") != nil || loc.Styles().ByID("Standard") == nil {
+		t.Fatal("fixture no longer has Standard as its default paragraph style")
+	}
 	defaultCount := func(dd *docx.Document) int {
 		n := 0
 		for s := range dd.Styles().All() {

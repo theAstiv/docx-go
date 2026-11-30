@@ -21,7 +21,10 @@ type Document struct {
 	pkg *parts.Package
 }
 
-// New creates a new empty Document with a minimal valid structure.
+// New creates a new empty Document with a minimal valid structure. Its
+// styles part holds Word's default paragraph, character and table styles
+// (Normal, Default Paragraph Font, Normal Table), with no formatting of
+// their own.
 func New() *Document {
 	return &Document{pkg: parts.New()}
 }

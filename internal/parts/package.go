@@ -73,7 +73,8 @@ func (p *Package) DocPath() string { return p.docPath }
 
 // New creates an empty Package with a minimal valid OOXML structure:
 // content types, package-level relationship to document.xml, and a
-// document-level relationship to styles.xml.
+// document-level relationship to styles.xml holding Word's default styles
+// (Normal, Default Paragraph Font, Normal Table).
 func New() *Package {
 	p := new(Package)
 	p.pkg = opc.NewPackage()
@@ -88,6 +89,12 @@ func New() *Package {
 
 	p.DocPart = NewDocumentPart()
 	p.StyPart = NewStylesPart()
+	// Word's three default styles, with no formatting of their own. A
+	// styles part with no styles is valid, but LibreOffice 26.8 (Gotenberg
+	// 8.40) fails to convert it.
+	for _, id := range []string{wml.StyleIDNormal, wml.StyleIDDefaultParagraphFont, wml.StyleIDTableNormal} {
+		p.StyPart.styles.Styles = append(p.StyPart.styles.Styles, wml.NewBuiltinStyle(id))
+	}
 	p.docPath, p.styPath = PathDocument, PathStyles
 	return p
 }
