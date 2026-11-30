@@ -2,6 +2,12 @@
 
 docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the public API may change between minor versions.** Requires Go ≥ 1.23.
 
+## Unreleased
+
+### Added
+
+- PDF output recipe: [`examples/pdf`](examples/pdf) converts a `.docx` to PDF with LibreOffice, either by running `soffice` under a context deadline (a fresh profile per call so parallel conversions don't collide, the Word import filter forced, the PDF's presence checked rather than the exit status, the process group killed on timeout) or with a standard-library multipart POST to a Gotenberg server. No new module dependency. [`docs/pdf.md`](docs/pdf.md) explains when to use which, what happens to fonts that are not installed, why `soffice` exports a table of contents as it was last saved (LibreOffice ignores `SetUpdateFieldsOnOpen`; Gotenberg rebuilds it), and how to keep images to about 1.5 MB per page.
+
 ## v0.5.2: v0.5.1 follow-ups
 
 Fixes for the defects found while fixing the v0.5.1 review findings. Templates written with Track Changes on now fill without duplicate revision ids, deleting a comment no longer leaves its entries in Word's newer comment parts, bookmark names compare as Word compares them, and saving keeps style attributes docx-go does not model. Both Word-facing fixes were checked in Word on files Word wrote. Stacked row ranges in templates are up to 20 times faster.
