@@ -9,14 +9,14 @@
 A permissively-licensed Go library for creating, reading, and modifying `.docx`
 (OOXML WordprocessingML) files, without losing unknown content.
 
-**Status: v0.5.2.** Build reports from scratch (images, hyperlinks, styled tables, page numbers, a table of contents), fill Word templates from JSON data (loops, conditions with `{{else}}`, formatters, pictures and formatted text), or edit existing documents (remove and insert content, find and replace, plain text, document properties). Every document the library generates, and every template it fills, passes the OOXML schema validator and opens without a "Repaired document" prompt in Word, LibreOffice and Google Docs. **Pre-1.0:** the API may still change between minor versions; see the [changelog](CHANGELOG.md).
+**Status: v0.6.0.** Build reports from scratch (images, floating and SVG pictures, hyperlinks, styled tables, footnotes, page numbers, a table of contents), fill Word templates from JSON data (loops, conditions with `{{else}}`, formatters, pictures, formatted text and included documents), or edit existing documents (remove and insert content, find and replace, plain text, document properties, append or insert other documents). Every document the library generates, and every template it fills, passes the OOXML schema validator and opens without a "Repaired document" prompt in Word, LibreOffice and Google Docs. **Pre-1.0:** the API may still change between minor versions; see the [changelog](CHANGELOG.md).
 
 ---
 
 ## Install
 
 ```sh
-go get github.com/theAstiv/docx-go@v0.5.2
+go get github.com/theAstiv/docx-go@v0.6.0
 ```
 
 Requires Go ≥ 1.23.
@@ -160,7 +160,7 @@ docx-go has no layout engine; LibreOffice converts its output to PDF. [`examples
 | v0.5.0 ✅ | Templating: image values, `{{else}}`, formatters (dates, numbers, currency), rich-text values, conditions inside a paragraph; default table widths; hardening for untrusted files and data |
 | v0.5.1 ✅ | Fixes from a review of v0.5.0: template crashes and nesting limits, relationship-target validation, footnote/endnote/comment ids and cleanup, stale proxies |
 | v0.5.2 ✅ | Follow-ups to v0.5.1: tracked changes in template loops, Word 2012+ comment parts, case-insensitive bookmark names, unmodelled style attributes, faster stacked row ranges |
-| v0.6.0 | Appending and merging documents, template includes, footnotes and endnotes, floating images and SVG, a PDF conversion recipe, a Markdown converter (`md2docx`) |
+| v0.6.0 ✅ | Appending and merging documents, template includes, footnotes and endnotes, floating images and SVG, a PDF conversion recipe, a Markdown converter (`md2docx`) |
 | Later | Threaded comments, resolving style inheritance into effective formatting, REF/HYPERLINK/SEQ fields, bookmarks spanning paragraphs, typed content controls, tracked changes (accept / reject), equations, shapes and charts (kept as they are today) |
 | v1.0 | A stable public API, once the surface above has settled |
 
