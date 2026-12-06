@@ -188,6 +188,12 @@ type Options struct {
 	// Includes names the documents that include tags insert: {{> terms}}
 	// alone in a paragraph of the template's body is replaced by the body
 	// of Includes["terms"]. See Execute.
+	//
+	// The documents' content is not changed, but reading them parses and
+	// caches parts (their footnotes and endnotes) inside them. Like any
+	// docx.Document, an included document must not be used by two
+	// goroutines at once: concurrent Execute calls need a copy each (open
+	// the bytes again), or must take turns.
 	Includes map[string]*docx.Document
 }
 
@@ -325,7 +331,8 @@ type Placeholder struct {
 // itself, a name missing from Includes, or an include tag that is not alone
 // in its paragraph fails in both modes. Warnings report what a copy could
 // not carry over (comments are not copied, clashing bookmark names are
-// renamed). The included documents are read, never changed.
+// renamed). The included documents' content is never changed, but they are
+// not safe to share between concurrent Execute calls (see Options.Includes).
 //
 // On success it returns any warnings. On failure it returns an *Error listing
 // every problem, and doc is unchanged.

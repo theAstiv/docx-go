@@ -8,7 +8,6 @@ import (
 
 	"github.com/theAstiv/docx-go/internal/oxml/ns"
 	"github.com/theAstiv/docx-go/internal/oxml/raw"
-	"github.com/theAstiv/docx-go/internal/oxml/registry"
 )
 
 // Position holds what wp:positionH (CT_PosH) and wp:positionV (CT_PosV)
@@ -166,41 +165,4 @@ func textElement(e *xml.Encoder, name xml.Name, text string) error {
 		return fmt.Errorf("dml: %s end: %w", name.Local, err)
 	}
 	return nil
-}
-
-// CT_PosH is the wp:positionH element: the horizontal position of an
-// anchored drawing.
-type CT_PosH struct {
-	Position
-}
-
-// MarshalXML emits <wp:positionH>.
-func (p *CT_PosH) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	return p.marshal(e, ns.Qn("wp:positionH"))
-}
-
-// UnmarshalXML reads a wp:positionH element.
-func (p *CT_PosH) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	return p.unmarshal(d, start)
-}
-
-// CT_PosV is the wp:positionV element: the vertical position of an anchored
-// drawing.
-type CT_PosV struct {
-	Position
-}
-
-// MarshalXML emits <wp:positionV>.
-func (p *CT_PosV) MarshalXML(e *xml.Encoder, _ xml.StartElement) error {
-	return p.marshal(e, ns.Qn("wp:positionV"))
-}
-
-// UnmarshalXML reads a wp:positionV element.
-func (p *CT_PosV) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	return p.unmarshal(d, start)
-}
-
-func init() {
-	registry.Register(ns.Qn("wp:positionH"), func() registry.Element { return new(CT_PosH) })
-	registry.Register(ns.Qn("wp:positionV"), func() registry.Element { return new(CT_PosV) })
 }

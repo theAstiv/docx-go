@@ -219,12 +219,19 @@ func (c *Copier) CopyPart(srcName, relType string) (string, error) {
 	srcRels := c.src.pkg.Rels(srcName).All()
 
 	if relType == opc.RelTypeImage && len(srcRels) == 0 {
-		if dstName, ok := c.copyImage(srcName, data, ct); ok {
+		dstName, ok, err := c.copyImage(srcName, data, ct)
+		if err != nil {
+			return "", err
+		}
+		if ok {
 			c.parts[lk] = dstName
 			return dstName, nil
 		}
 	}
-	dstName := c.freeCopyName(srcName)
+	dstName, err := c.freeCopyName(srcName)
+	if err != nil {
+		return "", err
+	}
 	// A relationships set may outlive its part (a stale entry in the
 	// archive); the copy starts from an empty one.
 	c.dst.pkg.DeletePart(dstName)
@@ -262,41 +269,52 @@ func (c *Copier) CopyPart(srcName, relType string) (string, error) {
 
 // copyImage stores an image in the target's media folder, or finds the same
 // bytes there with the same content type, and returns the part name. It
-// reports false for a name the media folder cannot take (no extension).
-func (c *Copier) copyImage(srcName string, data []byte, ct string) (string, bool) {
+// reports false for a name the media folder cannot take (no extension), and
+// an error when the media folder holds no free name (nextMediaName).
+func (c *Copier) copyImage(srcName string, data []byte, ct string) (string, bool, error) {
 	ext := strings.ToLower(strings.TrimPrefix(path.Ext(srcName), "."))
 	if ext == "" || !opc.IsPartName("x."+ext) {
-		return "", false
+		return "", false, nil
 	}
 	c.dst.loadImageIndex()
 	sum := sha256.Sum256(data)
 	if found, ok := c.dst.imgByHash[sum]; ok && c.dst.pkg.ContentTypes.ContentTypeFor("/"+found) == ct {
-		return found, true
+		return found, true, nil
 	}
-	name := c.dst.nextMediaName(ext)
+	name, err := c.dst.nextMediaName(ext)
+	if err != nil {
+		return "", false, fmt.Errorf("parts: copy %q: %w", srcName, err)
+	}
 	c.dst.pkg.DeletePart(name)
 	c.dst.pkg.SetPart(name, data)
 	c.setContentType(srcName, name, ct)
 	if _, dup := c.dst.imgByHash[sum]; !dup {
 		c.dst.imgByHash[sum] = name
 	}
-	return name, true
+	return name, true, nil
 }
 
 // freeCopyName returns srcName when the target can store a part under it,
 // else the first numbered variant it can ("chart1.xml" → "chart2.xml", ...).
-func (c *Copier) freeCopyName(srcName string) string {
+// When none can be stored (a target part is named like the folder, so every
+// name in it would nest with that part), it returns ErrMalformedPart.
+func (c *Copier) freeCopyName(srcName string) (string, error) {
 	if c.usable(srcName) {
-		return srcName
+		return srcName, nil
 	}
 	dir, file := path.Split(srcName)
 	ext := path.Ext(file)
 	stem := strings.TrimRight(strings.TrimSuffix(file, ext), "0123456789")
-	for n := 1; ; n++ {
+	// A stored or pending part blocks at most one variant unless it blocks
+	// them all, so more tries than parts means none is free.
+	tries := len(c.dst.pkg.PartPaths()) + len(c.dst.notesPaths()) + len(c.dst.Headers) + len(c.dst.Footers) + 8
+	for n := 1; n <= tries; n++ {
 		if name := dir + stem + strconv.Itoa(n) + ext; c.usable(name) {
-			return name
+			return name, nil
 		}
 	}
+	return "", fmt.Errorf("parts: copy %q: %w: no free name in the target (a part is stored under the name of its folder)",
+		srcName, ErrMalformedPart)
 }
 
 // usable reports whether the target can store a new part under name.

@@ -440,6 +440,31 @@ func TestPlaceSections_PageBreakTable(t *testing.T) {
 	}
 }
 
+// Under UseTarget, content placed at the start of a continuous section does
+// not start a new page by itself, so PageBreakBefore adds the break there.
+func TestPlaceSections_PageBreakContinuousSection(t *testing.T) {
+	src := buildDoc(t, []sec{{paras: []string{"s"}}}, "")
+	for _, tc := range []struct {
+		name  string
+		extra string
+		want  bool
+	}{
+		{"continuous", `<w:type w:val="continuous"/>`, true},
+		{"next page", `<w:type w:val="nextPage"/>`, false},
+		{"no type", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dst := buildDoc(t, []sec{{paras: []string{"a"}}, {paras: []string{"b"}, extra: tc.extra}}, "")
+			mergeDoc(t, dst, src, 1, SectionOptions{Mode: UseTarget, PageBreakBefore: true})
+			p := dst.DocPart.Body().Children[1].(*wml.CT_P)
+			got := p.PPr != nil && p.PPr.PageBreakBefore() != nil && *p.PPr.PageBreakBefore()
+			if got != tc.want {
+				t.Errorf("pageBreakBefore on the inserted paragraph = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // A target showing different headers on even pages: appended sections whose
 // source did not show them show their default header on even pages too. The
 // opposite case leaves the target's setting and reports it.

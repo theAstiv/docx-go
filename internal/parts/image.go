@@ -46,7 +46,11 @@ func (p *Package) loadImageIndex() {
 
 // nextMediaName returns an unused word/media/imageN.ext path. Names compare
 // ignoring case, as part names do: word/media/Image1.PNG takes image1.png.
-func (p *Package) nextMediaName(ext string) string {
+// A name that would nest with a stored part (a part named word/media, or
+// one stored below word/media/imageN.ext) is skipped; when every name
+// would (a part named word/media), it returns ErrMalformedPart rather than
+// writing a package with nested part names.
+func (p *Package) nextMediaName(ext string) (string, error) {
 	n := 1
 	for _, name := range p.pkg.PartPaths() {
 		if !strings.EqualFold(path.Dir(name), PathMediaDir) {
@@ -58,13 +62,16 @@ func (p *Package) nextMediaName(ext string) string {
 			n = i + 1
 		}
 	}
-	for {
+	// Each stored part blocks at most one name unless it blocks them all, so
+	// more tries than parts means none is free.
+	for range len(p.pkg.PartPaths()) + 2 {
 		name := fmt.Sprintf("%s/image%d.%s", PathMediaDir, n, ext)
-		if _, used := p.pkg.FindPart(name); !used {
-			return name
+		if _, used := p.pkg.FindPart(name); !used && !p.nestsWithPart(name) {
+			return name, nil
 		}
 		n++
 	}
+	return "", fmt.Errorf("%w: no free name in %s/ (a part is stored under that folder's name)", ErrMalformedPart, PathMediaDir)
 }
 
 // AddImage stores data as a media part and returns the ID of an image
@@ -84,7 +91,10 @@ func (p *Package) AddImage(source string, data []byte, ext string) (relID, fileN
 	sum := sha256.Sum256(data)
 	mediaPath, ok := p.imgByHash[sum]
 	if !ok {
-		mediaPath = p.nextMediaName(ext)
+		var err error
+		if mediaPath, err = p.nextMediaName(ext); err != nil {
+			return "", "", fmt.Errorf("parts: add image: %w", err)
+		}
 		p.pkg.SetPart(mediaPath, append([]byte(nil), data...))
 		p.imgByHash[sum] = mediaPath
 	}

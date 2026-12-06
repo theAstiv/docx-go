@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/theAstiv/docx-go/internal/oxml/ns"
 	"github.com/theAstiv/docx-go/internal/oxml/raw"
@@ -224,6 +225,60 @@ func RenameFieldBookmark(instr string, names map[string]string) string {
 	}
 	rs := []rune(instr)
 	return string(rs[:toks[i].start]) + to + string(rs[toks[i].end:])
+}
+
+// fieldInstr is one open complex field met while cloning: its instruction
+// text so far, and whether its instruction is complete (separate seen).
+type fieldInstr struct {
+	text string
+	done bool
+}
+
+// trackField updates the stack of open complex fields for a w:fldChar of
+// type typ.
+func trackField(fields []fieldInstr, typ string) []fieldInstr {
+	switch typ {
+	case "begin":
+		return append(fields, fieldInstr{text: "", done: false})
+	case "separate":
+		if n := len(fields); n > 0 {
+			fields[n-1].done = true
+		}
+	case "end":
+		if n := len(fields); n > 0 {
+			return fields[:n-1]
+		}
+	}
+	return fields
+}
+
+// renameFieldPiece returns piece, one w:instrText of a field whose
+// instruction so far is prior, with the bookmark the instruction points at
+// renamed through names when that bookmark's name lies wholly in piece.
+// The instruction is read as a whole, so a word alone in piece is a bookmark
+// only when the field is one that names a bookmark there (REF, PAGEREF, a
+// bare name, ...), not, say, a MERGEFIELD's argument. A name split across
+// pieces is not renamed.
+func renameFieldPiece(prior, piece string, names map[string]string) string {
+	if len(names) == 0 {
+		return piece
+	}
+	toks := fieldTokens(prior + piece)
+	i := fieldBookmark(toks)
+	if i < 0 {
+		return piece
+	}
+	to, ok := names[FoldBookmarkName(toks[i].text)]
+	if !ok {
+		return piece
+	}
+	off := utf8.RuneCountInString(prior)
+	rs := []rune(piece)
+	start, end := toks[i].start-off, toks[i].end-off
+	if start < 0 || end > len(rs) || start > end {
+		return piece
+	}
+	return string(rs[:start]) + to + string(rs[end:])
 }
 
 // isBookmarkWord reports whether s can be a bookmark name: a letter or
