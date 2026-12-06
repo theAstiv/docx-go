@@ -104,6 +104,16 @@ func isBlockTag(t tag) bool {
 // marker returns the block tag that p consists of, if p's whole text is one
 // open, else or close tag.
 func marker(p *wml.CT_P) (tag, bool) {
+	t, ok := soleTag(p)
+	if !ok || !isBlockTag(t) {
+		return tag{}, false
+	}
+	return t, true
+}
+
+// soleTag returns the tag that p consists of, if p's whole text (spaces
+// around it aside) is one well-formed tag.
+func soleTag(p *wml.CT_P) (tag, bool) {
 	text := strings.TrimSpace(p.Text())
 	if !strings.HasPrefix(text, "{{") {
 		return tag{}, false
@@ -113,7 +123,7 @@ func marker(p *wml.CT_P) (tag, bool) {
 		return tag{}, false
 	}
 	t := tags[0]
-	if t.start != 0 || t.end != len(text) || !isBlockTag(t) {
+	if t.start != 0 || t.end != len(text) {
 		return tag{}, false
 	}
 	return t, true
@@ -274,6 +284,10 @@ func (en *engine) expandPlanned(blocks []wml.BlockElement, pl *blockPlan, base i
 		loc := pl.locs[base+i]
 		switch el := blocks[i].(type) {
 		case *wml.CT_P:
+			if t, ok := includeMarker(el); ok {
+				out = en.include(el, t, sc, loc, out)
+				continue
+			}
 			en.fillParagraph(el, sc, loc)
 			out = append(out, el)
 		case *wml.CT_Tbl:
@@ -456,8 +470,8 @@ func (en *engine) reportRawBlockTags(p *wml.CT_P, loc Location) {
 		text := (&wml.CT_P{PPr: nil, Children: []wml.InlineElement{c}, Attrs: nil}).Text()
 		tags, _ := lexTags(text)
 		for _, t := range tags {
-			if isBlockTag(t) {
-				en.fail(loc, t, ErrUnsupportedLocation, "block and image tags are not supported "+rawLocation)
+			if isBlockTag(t) || t.kind == tagInclude {
+				en.fail(loc, t, ErrUnsupportedLocation, unsupportedInRaw(t))
 			}
 		}
 	}

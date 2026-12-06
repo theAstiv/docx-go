@@ -40,6 +40,15 @@ var AddImage func(doc any, part string, img itemplate.ImageValue, docPrID int64)
 // docx in init.
 var AddHyperlink func(doc any, part, url string) (relID, styleID string, err error)
 
+// Include copies the body of src (a *docx.Document) into doc for an include
+// tag: styles, lists, images and notes go into doc's package, the blocks
+// come back for the engine to place. Set by package docx in init.
+var Include func(doc, src any, ids itemplate.IncludeIDs) (*itemplate.Included, error)
+
+// IncludeSource returns a copy of src's body and notes, changing nothing,
+// for the structure check. Set by package docx in init.
+var IncludeSource func(src any) (*itemplate.Included, error)
+
 // Snapshot records the state of doc's package that adding images and links
 // changes, and returns the function that restores it. Set by package docx
 // in init.

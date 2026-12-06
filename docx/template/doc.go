@@ -7,6 +7,7 @@
 //	{{#if flag}} … {{/if}}              keep the block only when flag is truthy
 //	{{#unless flag}} … {{/unless}}      keep the block only when flag is falsy
 //	{{#if flag}} … {{else}} … {{/if}}   the else branch replaces the block when it is dropped
+//	{{> terms}}                         the body of another document (Options.Includes)
 //
 // Inside {{#each}}, {{.field}} refers to a field of the current item and
 // {{.}} to the item itself. Outside every loop such a tag is a template
@@ -49,6 +50,14 @@
 // only text can go (content controls, text boxes, document properties) its
 // plain text is written, with a warning. A link must be an http:, https: or
 // mailto: URL; others (file:, ms-msdt:, …) are ErrUnsupportedValue.
+//
+// {{> name}} alone in a paragraph of the body (or of a table cell in it)
+// is replaced by the body of Options.Includes[name], with its styles, lists,
+// pictures and notes, and filled in the tag's scope: an include inside
+// {{#each}} gets a copy per item whose .field tags read that item. Includes
+// may nest, up to 8 deep; a missing name or a cycle is ErrInclude. Copying
+// adds to the package, so, as with images, a failed Execute puts it back.
+// Included content counts toward Options.MaxCopies.
 //
 // Nested loops multiply: {{#each}} stops after copying Options.MaxCopies
 // paragraphs, tables and rows in one Execute (DefaultMaxCopies, 100,000,

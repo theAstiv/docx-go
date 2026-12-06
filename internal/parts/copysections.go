@@ -90,6 +90,9 @@ type SectionPlan struct {
 	dangling []hfRef
 	// notes holds the source notes the copy refers to, by notesIndex.
 	notes [2][]*wml.CT_FtnEdn
+	// copied holds their copies in the target, by notesIndex; set by
+	// ApplySections.
+	copied [2][]*wml.CT_FtnEdn
 
 	// Set by ApplySections.
 	finalCopy       *wml.CT_SectPr
@@ -131,7 +134,7 @@ func (c *Copier) PlanSections(blocks []wml.BlockElement, final *wml.CT_SectPr, o
 	pl := &SectionPlan{
 		EvenOddIgnored: false,
 		c:              c, opts: opts, final: final,
-		hf: nil, dangling: nil, notes: [2][]*wml.CT_FtnEdn{},
+		hf: nil, dangling: nil, notes: [2][]*wml.CT_FtnEdn{}, copied: [2][]*wml.CT_FtnEdn{},
 		finalCopy: nil, evenFromDefault: false, state: planMade,
 	}
 	var scan wml.IDScan
@@ -361,6 +364,7 @@ func (c *Copier) copyNotes(pl *SectionPlan, fx *wml.CloneFixup) error {
 		}
 		*dst.notes = append(*dst.notes, out...)
 		*dstAttrs = attrs
+		pl.copied[i] = out
 	}
 	return nil
 }

@@ -51,6 +51,11 @@ var (
 	// and rows than Options.MaxCopies allows, or block tags nest more than
 	// 100 deep. It fails in both modes.
 	ErrOutputLimit = itemplate.ErrOutputLimit
+	// ErrInclude: an include tag ({{> name}}) names no document in
+	// Options.Includes, a document includes itself (directly or through
+	// others), or includes nest more than 8 deep. It fails in both modes,
+	// even in a branch the data drops.
+	ErrInclude = itemplate.ErrInclude
 )
 
 // Image is a data value for an {{image path}} tag: the picture is placed
@@ -180,6 +185,10 @@ type Options struct {
 	// produce millions of paragraphs. 0 means DefaultMaxCopies (100,000); a
 	// negative value means no limit.
 	MaxCopies int
+	// Includes names the documents that include tags insert: {{> terms}}
+	// alone in a paragraph of the template's body is replaced by the body
+	// of Includes["terms"]. See Execute.
+	Includes map[string]*docx.Document
 }
 
 // DefaultMaxCopies is the copy limit when Options.MaxCopies is 0.
@@ -272,10 +281,13 @@ func (e *Error) Is(target error) bool {
 
 // Placeholder is one tag found in a template.
 type Placeholder struct {
-	// Kind is "value", "each", "if", "unless", "else", "end" or "image".
+	// Kind is "value", "each", "if", "unless", "else", "end", "image" or
+	// "include".
 	Kind string
 	// Path is the data path, e.g. "client.name" or ".severity"; empty for
-	// "else" and "end".
+	// "else" and "end"; the document's name for "include". Placeholders
+	// lists the tags of the template only, not of the documents it
+	// includes.
 	Path string
 	// Tag is the tag as written.
 	Tag string
@@ -299,6 +311,21 @@ type Placeholder struct {
 // {{#if}} and {{#unless}} see a value as a value tag does: nil (also a nil
 // *Image or *Rich, map or slice), false, "", zero, a Rich with no text and an
 // empty list or map are false.
+//
+// An include tag, {{> name}} alone in a paragraph of the body (also in a
+// table cell, not in a header, footer or note), is replaced by the body of
+// opts.Includes[name], as Body.InsertDocument inserts it with the default
+// AppendOptions: its styles, lists, pictures, links, footnotes and endnotes
+// come along, the template's styles win where both have one, and its
+// section breaks, headers and footers are dropped. The included content is
+// filled where it lands, so its tags read the data in the include's scope:
+// inside {{#each}} each item gets its own copy, and .field paths refer to
+// the item. An include in a branch the data drops adds nothing. Included
+// documents may include others, up to 8 deep; a document that includes
+// itself, a name missing from Includes, or an include tag that is not alone
+// in its paragraph fails in both modes. Warnings report what a copy could
+// not carry over (comments are not copied, clashing bookmark names are
+// renamed). The included documents are read, never changed.
 //
 // On success it returns any warnings. On failure it returns an *Error listing
 // every problem, and doc is unchanged.
@@ -340,13 +367,37 @@ func Execute(doc *docx.Document, data map[string]any, opts Options) ([]Issue, er
 		}
 		return bridge.AddHyperlink(doc, part, url)
 	}
+	source := func(name string) (*docx.Document, error) {
+		if src := opts.Includes[name]; src != nil {
+			return src, nil
+		}
+		return nil, fmt.Errorf("%w: no document named %q in Options.Includes", ErrInclude, name)
+	}
+	include := func(name string, ids itemplate.IncludeIDs) (*itemplate.Included, error) {
+		src, err := source(name)
+		if err != nil {
+			return nil, err
+		}
+		if err := snapshot(); err != nil {
+			return nil, err
+		}
+		return bridge.Include(doc, src, ids)
+	}
+	includeSource := func(name string) (*itemplate.Included, error) {
+		src, err := source(name)
+		if err != nil {
+			return nil, err
+		}
+		return bridge.IncludeSource(src)
+	}
 	usedDocPr, usedAnnotations := bridge.UnparsedIDs(doc)
 	filled, warnings, err := itemplate.ExecuteAll(bridge.Stories(doc), bridge.BoundParts(doc), data,
 		itemplate.Options{
-			Mode:            itemplate.Mode(opts.Mode),
-			Funcs:           funcs,
-			Adapt:           adapt,
-			Hooks:           itemplate.Hooks{AddImage: addImage, AddLink: addLink},
+			Mode:  itemplate.Mode(opts.Mode),
+			Funcs: funcs,
+			Adapt: adapt,
+			Hooks: itemplate.Hooks{AddImage: addImage, AddLink: addLink,
+				Include: include, IncludeSource: includeSource},
 			MaxCopies:       opts.MaxCopies,
 			UsedDocPr:       usedDocPr,
 			UsedAnnotations: usedAnnotations,

@@ -49,6 +49,60 @@ func TestGenerateValidationDocs(t *testing.T) {
 	write("gen-notes.docx", notesValidationDoc(t))
 	write("gen-floating.docx", floatingDoc(t))
 	write("gen-append.docx", appendValidationDoc(t))
+	write("gen-include.docx", includeValidationDoc(t))
+}
+
+// includeValidationDoc is a template filled with includes (P3c.12): a whole
+// sample document (styles, lists, images, notes, bookmarks; its sections
+// dropped) in the body, a clause with a filled footnote in a table cell, and
+// a part with a picture, a footnote and a bookmark repeated by {{#each}},
+// each copy filled from its item.
+func includeValidationDoc(t *testing.T) *docx.Document {
+	t.Helper()
+	d := docx.New()
+	d.Styles().EnsureBuiltin(docx.StyleTableGrid)
+	b := d.Body()
+	b.AddParagraph().AddRun("Report for {{client}}")
+	b.AddParagraph().AddRun("{{> sample}}")
+	tbl := b.AddTable(1, 2, docx.TableOptions{Style: "TableGrid", ColWidth: []docx.Twip{3000, 3000}})
+	for row := range tbl.Rows() {
+		c := 0
+		for cell := range row.Cells() {
+			cell.SetText([]string{"Clause", "{{> clause}}"}[c])
+			c++
+		}
+	}
+	for _, s := range []string{"{{#each parts}}", "{{> part}}", "{{/each}}", "End."} {
+		b.AddParagraph().AddRun(s)
+	}
+
+	clause := docx.New()
+	cp := clause.Body().AddParagraph()
+	cp.AddRun("Terms for {{client}}.")
+	cp.AddFootnote("Agreed by {{client}}.")
+
+	part := docx.New()
+	pp := part.Body().AddParagraph()
+	if _, err := pp.AddBookmark("part"); err != nil {
+		t.Fatal(err)
+	}
+	pp.AddRun("Part {{.name}} ")
+	if _, err := pp.AddRun("").AddImage(bytes.NewReader(pngBytes(t, 12, 12, 0x80)), docx.ImageOptions{AltText: "part"}); err != nil {
+		t.Fatal(err)
+	}
+	pp.AddFootnote("Note on {{.name}}.")
+
+	if _, err := template.Execute(d, map[string]any{
+		"client": "Acme",
+		"parts":  []any{map[string]any{"name": "one"}, map[string]any{"name": "two"}},
+	}, template.Options{Includes: map[string]*docx.Document{
+		"sample": mergeSampleDoc(t, "b", "0070C0", 0xE0),
+		"clause": clause,
+		"part":   part,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
 // notesValidationDoc has footnotes and endnotes (P3c.14): in the body and a

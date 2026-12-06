@@ -15,10 +15,12 @@ import (
 // header and footer parts and notes changes in a package: the OPC parts,
 // relationships and content types, the media index, the styles, the
 // numbering part's lists of definitions, the lists of header and footer
-// parts, the settings, and the notes parts' lists of notes and root
-// attributes. Taken by Package.Snapshot, put back by Package.Restore.
+// parts, the settings, the notes parts' lists of notes and root attributes,
+// and the main document root's attributes (namespace declarations, which a
+// body copy merges into). Taken by Package.Snapshot, put back by
+// Package.Restore.
 //
-// It does not cover the document tree, the content of existing header,
+// It does not cover the rest of the document tree, the content of existing header,
 // footer and note trees, edits inside an existing list definition, or the
 // core properties: templating works on copies of the trees and swaps them in
 // only on success, a numbering copy (NumberingPlan.Apply) only adds
@@ -46,6 +48,10 @@ type Snapshot struct {
 	settings     *SettingsPart
 	setPath      string
 	settingsVals *wml.CT_Settings
+	// docRoot is the main document root (nil when there is none) and
+	// docAttrs a copy of its attributes.
+	docRoot  *wml.CT_Document
+	docAttrs []xml.Attr
 }
 
 // numberingSnapshot records the numbering part (nil when the package had
@@ -82,6 +88,11 @@ func (p *Package) Snapshot() (*Snapshot, error) {
 		settings:     p.SetPart,
 		setPath:      p.setPath,
 		settingsVals: nil,
+		docRoot:      nil,
+		docAttrs:     nil,
+	}
+	if p.DocPart != nil && p.DocPart.doc != nil {
+		s.docRoot, s.docAttrs = p.DocPart.doc, slices.Clone(p.DocPart.doc.Attrs)
 	}
 	if p.NumPart != nil {
 		s.numbering.lists = p.NumPart.CT().Lists()
@@ -185,6 +196,9 @@ func (p *Package) Restore(s *Snapshot) {
 		if v, err := wml.Clone(s.settingsVals); err == nil {
 			s.settingsVals = v
 		}
+	}
+	if s.docRoot != nil {
+		s.docRoot.Attrs = slices.Clone(s.docAttrs)
 	}
 	// The cached id scan may hold ids added since; drop it so the next
 	// allocation rescans.

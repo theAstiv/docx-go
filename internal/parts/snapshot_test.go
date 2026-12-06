@@ -2,6 +2,7 @@ package parts
 
 import (
 	"bytes"
+	"encoding/xml"
 	"testing"
 
 	"github.com/theAstiv/docx-go/internal/opc"
@@ -68,6 +69,32 @@ func TestSnapshotRestore(t *testing.T) {
 	}
 	if n := len(p.pkg.Rels(PathDocument).ByType(opc.RelTypeImage)); n != 2 {
 		t.Errorf("%d image relationships, want 2", n)
+	}
+}
+
+// Restore puts back the main document root's attributes, which a body copy
+// (CopyBody) merges namespace declarations into.
+func TestSnapshotRestore_DocumentRootAttrs(t *testing.T) {
+	p := New()
+	before := saveBytes(t, p)
+	s, err := p.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := p.DocPart.doc
+	root.Attrs = append(root.Attrs, xml.Attr{
+		Name:  xml.Name{Space: "xmlns", Local: "w14"},
+		Value: "http://schemas.microsoft.com/office/word/2010/wordml",
+	})
+	if bytes.Equal(saveBytes(t, p), before) {
+		t.Fatal("the new declaration did not change the package")
+	}
+	p.Restore(s)
+	if !bytes.Equal(saveBytes(t, p), before) {
+		t.Error("restore left the new root declaration")
+	}
+	if p.DocPart.doc != root {
+		t.Error("restore replaced the document root")
 	}
 }
 

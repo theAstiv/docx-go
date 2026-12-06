@@ -42,6 +42,8 @@ func init() {
 	}
 	bridge.AddImage = templateImage
 	bridge.AddHyperlink = templateHyperlink
+	bridge.Include = templateInclude
+	bridge.IncludeSource = templateIncludeSource
 	bridge.Snapshot = func(d any) (func(), error) {
 		doc, ok := d.(*Document)
 		if !ok || doc == nil || doc.pkg == nil {
@@ -95,6 +97,79 @@ func templateImage(d any, part string, img itemplate.ImageValue, docPrID int64) 
 	return pic, err
 }
 
+// templateInclude copies src's body into doc for a template include tag, as
+// Body.InsertDocument does with the default options (the target's styles
+// win, src's sections are dropped), with the ids the template engine hands
+// out. The blocks are placed by the engine; the notes they refer to are in
+// doc's notes parts already.
+func templateInclude(d, s any, ids itemplate.IncludeIDs) (*itemplate.Included, error) {
+	doc, ok := d.(*Document)
+	if !ok || doc == nil || doc.pkg == nil {
+		return nil, errors.New("docx: no document to include into")
+	}
+	src, ok := s.(*Document)
+	if !ok || src == nil || src.pkg == nil {
+		return nil, errors.New("docx: no document to include")
+	}
+	bc, err := doc.pkg.CopyBody(src.pkg, parts.KeepTarget, parts.IDSource{
+		NextDocPr:   ids.NextDocPr,
+		Annotations: ids.Revisions,
+		Bookmarks:   ids.Bookmarks,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("docx: include: %w", err)
+	}
+	inc := &itemplate.Included{Blocks: bc.Blocks, Notes: nil, Warnings: nil}
+	for _, kn := range []struct {
+		kind  parts.NoteKind
+		notes []*wml.CT_FtnEdn
+	}{{parts.Footnotes, bc.Footnotes}, {parts.Endnotes, bc.Endnotes}} {
+		path := doc.pkg.NotePath(kn.kind)
+		for _, n := range kn.notes {
+			inc.Notes = append(inc.Notes, itemplate.Story{Part: path, Blocks: &n.Children, FinalParagraph: true, Includes: false})
+		}
+	}
+	for _, is := range mergeIssues(&bc.MergeResult) {
+		inc.Warnings = append(inc.Warnings, is.Message)
+	}
+	return inc, nil
+}
+
+// templateIncludeSource returns a copy of src's body and of its notes for
+// the template structure check.
+func templateIncludeSource(s any) (*itemplate.Included, error) {
+	src, ok := s.(*Document)
+	if !ok || src == nil || src.pkg == nil || src.pkg.DocPart == nil || src.pkg.DocPart.Body() == nil {
+		return nil, errors.New("docx: no document to include")
+	}
+	inc := &itemplate.Included{Blocks: nil, Notes: nil, Warnings: nil}
+	for _, b := range src.pkg.DocPart.Body().Children {
+		c, err := wml.Clone(b)
+		if err != nil {
+			return nil, fmt.Errorf("docx: include: %w", err)
+		}
+		inc.Blocks = append(inc.Blocks, c)
+	}
+	for _, kind := range []parts.NoteKind{parts.Footnotes, parts.Endnotes} {
+		path := src.pkg.NotePath(kind)
+		for _, n := range src.pkg.NoteList(kind) {
+			if !n.IsNormal() {
+				continue
+			}
+			kids := make([]wml.BlockElement, 0, len(n.Children))
+			for _, b := range n.Children {
+				c, err := wml.Clone(b)
+				if err != nil {
+					return nil, fmt.Errorf("docx: include: %w", err)
+				}
+				kids = append(kids, c)
+			}
+			inc.Notes = append(inc.Notes, itemplate.Story{Part: path, Blocks: &kids, FinalParagraph: true, Includes: false})
+		}
+	}
+	return inc, nil
+}
+
 // templateStories hands docx/template the document's stories: the body,
 // then every header and footer part, then every footnote and endnote (one
 // story each; the notes parts are marked for saving).
@@ -111,7 +186,7 @@ func templateStories(d any) []itemplate.Story {
 	var out []itemplate.Story
 	if doc.pkg.DocPart != nil {
 		if body := doc.pkg.DocPart.Body(); body != nil {
-			out = append(out, itemplate.Story{Part: doc.pkg.DocPath(), Blocks: &body.Children})
+			out = append(out, itemplate.Story{Part: doc.pkg.DocPath(), Blocks: &body.Children, Includes: true})
 		}
 	}
 	for _, h := range doc.pkg.UniqueHeaders() {
