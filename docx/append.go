@@ -91,9 +91,9 @@ func (d *Document) AppendDocument(other *Document, opts AppendOptions) ([]Valida
 // get ids of their own. A bookmark whose name this document already uses
 // (ignoring case, in any story) is renamed "name_2", "name_3", ..., and the
 // internal links and REF, PAGEREF, NOTEREF and HYPERLINK fields of the
-// copied content that point at it are updated; a field whose instruction
-// is split over several runs keeps the old name where the split falls
-// between the field name and the bookmark name.
+// copied content that point at it are updated (an instruction split over
+// several runs is read as a whole; a bookmark name itself split between
+// runs keeps the old name).
 //
 // Document defaults (the default font, size and spacing) and the
 // formatting of content without a style come from this document. Comments

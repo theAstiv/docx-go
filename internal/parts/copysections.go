@@ -716,7 +716,10 @@ func (pl *SectionPlan) Place(at int, blocks []wml.BlockElement) error {
 
 	var pageBreak *wml.CT_P
 	if pl.opts.PageBreakBefore {
-		newPage := !pre
+		// Under UseTarget the content starts a new page by itself only at
+		// the start of the body, or at the start of a section that starts
+		// one (X's own type; a section without w:type starts a new page).
+		newPage := at == 0 || (!pre && (x == nil || x.StartType() != "continuous"))
 		if keep {
 			newPage = at == 0 || copied[0].StartType() != "continuous"
 		}

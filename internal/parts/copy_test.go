@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/theAstiv/docx-go/internal/opc"
 	"github.com/theAstiv/docx-go/internal/oxml/ns"
@@ -388,6 +389,51 @@ func TestCopier_NamesAndContentTypes(t *testing.T) {
 	}
 	_, re := saveReopen(t, dst, "")
 	checkPackage(t, re)
+}
+
+// A target part named like the folder a copy goes to (an opaque entry
+// "word/charts", "word/media") blocks every name in it: copying fails with
+// ErrMalformedPart instead of searching forever or writing nested names.
+func TestCopier_FolderNamedPart(t *testing.T) {
+	const chartCT = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
+	for _, tc := range []struct{ name, blocker, relType, target, part, ct string }{
+		{"chart", "word/charts", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart",
+			"charts/chart1.xml", "word/charts/chart1.xml", chartCT},
+		{"image", "word/media", opc.RelTypeImage, "media/pic.png", "word/media/pic.png", "image/png"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := New()
+			src.pkg.SetPart(tc.part, []byte("<c/>"))
+			src.pkg.ContentTypes.SetOverride("/"+tc.part, tc.ct)
+			src.pkg.Rels(src.DocPath()).AddWithID("rId1", tc.relType, tc.target, "")
+			dst := New()
+			dst.pkg.SetPart(tc.blocker, []byte("x"))
+			done := make(chan error, 1)
+			go func() {
+				_, _, err := NewCopier(dst, src).CopyRel(src.DocPath(), dst.DocPath(), "rId1")
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if !errors.Is(err, ErrMalformedPart) {
+					t.Errorf("CopyRel: %v, want ErrMalformedPart", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("CopyRel did not return")
+			}
+			for _, p := range dst.pkg.PartPaths() {
+				if strings.HasPrefix(strings.ToLower(p), tc.blocker+"/") {
+					t.Errorf("part %q nests under the part %q", p, tc.blocker)
+				}
+			}
+		})
+	}
+	// AddImage refuses the same way.
+	dst := New()
+	dst.pkg.SetPart("word/media", []byte("x"))
+	if _, _, err := dst.AddImage(dst.DocPath(), []byte("png"), "png"); !errors.Is(err, ErrMalformedPart) {
+		t.Errorf("AddImage: %v, want ErrMalformedPart", err)
+	}
 }
 
 // Everything the copier writes is undone by Restore, so a failed merge can

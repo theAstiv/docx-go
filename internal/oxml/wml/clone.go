@@ -72,9 +72,10 @@ type CloneFixup struct {
 	// field instruction names (RenameFieldBookmark), in w:instrText and
 	// w:fldSimple/@w:instr. Keys are old names folded with
 	// FoldBookmarkName; values are the new names. An instruction split
-	// across several w:instrText elements is read one element at a time, so
-	// a bookmark name is renamed only where its element holds the field name
-	// before it, or the name alone.
+	// across several w:instrText elements of one complex field is read as a
+	// whole up to each element, so only a word the field uses as a bookmark
+	// name is renamed (not a MERGEFIELD argument that happens to match); a
+	// name itself split across elements is not renamed.
 	BookmarkNames map[string]string
 
 	// The fields below move a copy into another package (clone_remap.go).
@@ -251,6 +252,11 @@ func (fx *CloneFixup) apply(src []byte) ([]byte, error) {
 	enc := xml.NewEncoder(&out)
 	skip := 0  // depth inside a dropped element
 	instr := 0 // depth inside w:instrText
+	// fields is the stack of open complex fields: the instruction text read
+	// so far for each, so a bookmark name is renamed only where the whole
+	// instruction up to it says it is one (Word splits instructions across
+	// w:instrText elements).
+	var fields []fieldInstr
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -284,6 +290,9 @@ func (fx *CloneFixup) apply(src []byte) ([]byte, error) {
 			if t.Name == ns.Qn("w:instrText") {
 				instr++
 			}
+			if t.Name == ns.Qn("w:fldChar") {
+				fields = trackField(fields, attrNS(t.Attr, ns.W, "fldCharType"))
+			}
 			tok = t
 		case xml.EndElement:
 			if skip > 0 {
@@ -298,7 +307,15 @@ func (fx *CloneFixup) apply(src []byte) ([]byte, error) {
 				continue
 			}
 			if instr > 0 && len(fx.BookmarkNames) > 0 {
-				tok = xml.CharData(RenameFieldBookmark(string(t), fx.BookmarkNames))
+				piece := string(t)
+				if n := len(fields); n > 0 && !fields[n-1].done {
+					tok = xml.CharData(renameFieldPiece(fields[n-1].text, piece, fx.BookmarkNames))
+					fields[n-1].text += piece
+				} else {
+					// An instruction outside a complex field (malformed, or
+					// a field whose begin is in another element): read alone.
+					tok = xml.CharData(RenameFieldBookmark(piece, fx.BookmarkNames))
+				}
 			}
 		default:
 			if skip > 0 {

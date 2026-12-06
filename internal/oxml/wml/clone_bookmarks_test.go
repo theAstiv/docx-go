@@ -75,6 +75,45 @@ func TestCloneWith_Bookmarks(t *testing.T) {
 	}
 }
 
+// An instruction Word split across w:instrText elements is read as a whole:
+// the bookmark of a split PAGEREF is renamed, a MERGEFIELD argument that
+// matches a renamed bookmark is not, and nested fields keep their own
+// instructions.
+func TestCloneWith_BookmarksSplitInstr(t *testing.T) {
+	field := func(pieces ...string) string {
+		s := `<w:r><w:fldChar w:fldCharType="begin"/></w:r>`
+		for _, p := range pieces {
+			s += `<w:r><w:instrText xml:space="preserve">` + p + `</w:instrText></w:r>`
+		}
+		return s + `<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>x</w:t></w:r>` +
+			`<w:r><w:fldChar w:fldCharType="end"/></w:r>`
+	}
+	src := `<w:p>` + field(" MERGEFIELD ", "Intro", " ") + `</w:p>` +
+		`<w:p>` + field(" PAGEREF ", "Intro", ` \h `) + `</w:p>` +
+		`<w:p>` + field(" Intro ") + `</w:p>` +
+		// An IF whose condition holds a nested REF: the nested field's
+		// instruction is read on its own.
+		`<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> IF </w:instrText></w:r>` +
+		field(" REF ", "Intro") +
+		`<w:r><w:instrText xml:space="preserve"> = "Intro" "a" "b" </w:instrText></w:r>` +
+		`<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`
+	blocks := bodyChildren(t, src)
+	fx := &wml.CloneFixup{BookmarkNames: map[string]string{"intro": "Intro_2"}}
+	out := localXML(t, cloneAll(t, blocks, fx))
+	want := []string{
+		`<instrText space="preserve"> MERGEFIELD </instrText></r><r><instrText space="preserve">Intro</instrText>`,
+		`<instrText space="preserve"> PAGEREF </instrText></r><r><instrText space="preserve">Intro_2</instrText>`,
+		`<instrText space="preserve"> Intro_2 </instrText>`,
+		`<instrText space="preserve"> REF </instrText></r><r><instrText space="preserve">Intro_2</instrText>`,
+		`<instrText space="preserve"> = "Intro" "a" "b" </instrText>`,
+	}
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("copy lacks %s:\n%s", w, out)
+		}
+	}
+}
+
 // localXML rewrites encoder output with local names only and without
 // namespace declarations, for readable comparisons.
 func localXML(t *testing.T, data []byte) string {
