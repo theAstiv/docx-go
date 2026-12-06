@@ -2,7 +2,9 @@
 
 docx-go follows [semantic versioning](https://semver.org/). **Before 1.0, the public API may change between minor versions.** Requires Go ≥ 1.23.
 
-## Unreleased
+## v0.6.0: merging, includes and notes
+
+Combining documents and richer content. One document can be appended to or inserted into another with everything its content uses, and a template can include other documents with `{{> name}}`, filled in place. Footnotes and endnotes can be created, edited, replaced in and templated. Pictures can float beside the text, be cropped, and be SVG with a PNG fallback. New outside the library: a PDF conversion recipe for LibreOffice and Gotenberg, and `md2docx`, a Markdown converter. Every document the new features generate passes the OOXML schema validator and converts in LibreOffice.
 
 ### Added
 
