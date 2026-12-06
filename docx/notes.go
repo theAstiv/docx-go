@@ -117,7 +117,7 @@ func (p *Paragraph) addNote(text string, endnote bool) (*wml.CT_FtnEdn, *story) 
 	// The cached scan, extended below, keeps a loop of AddFootnote calls
 	// from rescanning every story per note.
 	sc := p.st.scan()
-	id := nextNoteID(*notes, sc, endnote)
+	id := nextNoteID(*notes, settingsNoteIDs(pkg, endnote), sc, endnote)
 
 	ref := new(wml.CT_R)
 	ref.RPr = new(wml.CT_RPr)
@@ -145,18 +145,29 @@ func (p *Paragraph) addNote(text string, endnote bool) (*wml.CT_FtnEdn, *story) 
 	return n, noteStory(pkg, endnote)
 }
 
-// nextNoteID returns an id above every note of the part and every
-// reference of the kind in the document: a reference to a note that is
-// missing must not start pointing at a new one.
-func nextNoteID(notes []*wml.CT_FtnEdn, scan *wml.IDScan, endnote bool) int64 {
+// settingsNoteIDs returns the ids of the special notes (separators) the
+// settings' w:footnotePr / w:endnotePr name.
+func settingsNoteIDs(pkg *parts.Package, endnote bool) []int64 {
+	if pkg.SetPart == nil || pkg.SetPart.CT() == nil {
+		return nil
+	}
+	return pkg.SetPart.CT().NotePrIDs(endnote)
+}
+
+// nextNoteID returns an id above every note of the part, every special note
+// the settings name (reserved) and every reference of the kind in the
+// document: a reference to a note that is missing must not start pointing
+// at a new one. It matches what a merge avoids (parts usedNoteIDs).
+func nextNoteID(notes []*wml.CT_FtnEdn, reserved []int64, scan *wml.IDScan, endnote bool) int64 {
 	kind := wml.MarkFootnoteRef
 	if endnote {
 		kind = wml.MarkEndnoteRef
 	}
-	used := make([]int64, 0, len(notes)+len(scan.Refs))
+	used := make([]int64, 0, len(notes)+len(reserved)+len(scan.Refs))
 	for _, n := range notes {
 		used = append(used, n.ID)
 	}
+	used = append(used, reserved...)
 	for _, r := range scan.Refs {
 		if r.Kind == kind {
 			used = append(used, r.ID)

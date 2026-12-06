@@ -55,10 +55,13 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,7 +205,7 @@ func writeDocx(doc *docx.Document, path string, stdout io.Writer) error {
 		_, err := stdout.Write(buf.Bytes())
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".md2docx-*.docx")
+	tmp, err := createTemp(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
@@ -219,6 +222,27 @@ func writeDocx(doc *docx.Document, path string, stdout io.Writer) error {
 		return err
 	}
 	return nil
+}
+
+// createTemp creates a new file with a random name in dir. Unlike
+// os.CreateTemp (mode 0600), it is created with mode 0666 less the umask, as
+// os.Create would, so the renamed output is readable like any other file the
+// user writes.
+func createTemp(dir string) (*os.File, error) {
+	for range 100 {
+		var b [8]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return nil, err
+		}
+		name := filepath.Join(dir, ".md2docx-"+hex.EncodeToString(b[:])+".docx")
+		// #nosec G302 G304 -- a new output document next to the one the user named; 0666 is filtered by the umask
+		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		return f, err
+	}
+	return nil, fmt.Errorf("no free temporary name in %s", dir)
 }
 
 // say and sayf print a line of output. A failed write to the terminal or a
