@@ -197,6 +197,8 @@ func kindName(t tag) string {
 		return "image"
 	case tagElse:
 		return "else"
+	case tagInclude:
+		return "include"
 	}
 	return "value"
 }

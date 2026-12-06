@@ -60,6 +60,7 @@ warnings, err := template.Execute(doc, data, template.Options{Mode: template.Str
 | `{{#unless flag}}` … `{{/unless}}` | Keep the block when `flag` is falsy |
 | `{{#if flag}}` … `{{else}}` … `{{/if}}` | Show the else branch when the block is dropped. In `{{#each}}`, the else branch shows once when the list is empty, `null` or missing |
 | `{{image logo}}` | Place a picture inline from a `template.Image{Data, Width, Height, AltText}` value (PNG, JPEG or GIF; alt text required). Works in headers, footers and loops |
+| `{{> terms}}` | Insert the body of another document, `Options.Includes["terms"]`, with its styles, lists, pictures and notes. Alone in a paragraph of the body or a table cell; inside `{{#each}}` each item gets its own copy, filled from that item |
 | `{{status}}` with a `template.Rich` value | Formatted text: runs with their own bold, italic, underline, colour and links, on top of the tag's formatting |
 | `{{total \| currency "€" 2}}` | Pipe a value through formatters, left to right: `upper`, `lower`, `default "—"`, `number 2 ["," "."]`, `currency "€" 2`, `date "2 Jan 2006"`. Add your own with `Options.Funcs` |
 

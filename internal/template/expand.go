@@ -44,6 +44,17 @@ type engine struct {
 	tooDeep bool
 	// rowEdgeMemo caches each row's edge tags until the row is stripped.
 	rowEdgeMemo map[*wml.CT_Tr]rowEdges
+	// includeOK is set while the story being filled may hold include tags
+	// (Story.Includes). includeChain names the includes being filled
+	// around the current point, outermost first. checkedIncludes records,
+	// in the structure check, the includes already checked (by name and
+	// loop scope).
+	includeOK       bool
+	includeChain    []string
+	checkedIncludes map[string]bool
+	// bookmarks are the bookmarks of the stories and of what includes
+	// added, whose names a new include must not reuse.
+	bookmarks []wml.BookmarkRef
 }
 
 // missing reports a value tag whose key is absent: an error in Strict mode,
@@ -167,6 +178,15 @@ func (en *engine) fillText(txt *wml.CT_Text, tags []tag, sc *scope, loc Location
 			// block tags that are left: they are not part of a range.
 			if en.inRaw {
 				en.fail(loc, t, ErrUnsupportedLocation, "block tags are not supported "+rawLocation)
+			}
+			w.text(t.text)
+		case tagInclude:
+			// An include alone in its paragraph never gets here: the
+			// paragraph is replaced (expandPlanned).
+			if en.inRaw {
+				en.fail(loc, t, ErrUnsupportedLocation, unsupportedInRaw(t))
+			} else {
+				en.fail(loc, t, ErrMisplacedBlock, includeAloneDetail)
 			}
 			w.text(t.text)
 		}

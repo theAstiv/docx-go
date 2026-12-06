@@ -58,6 +58,9 @@ type Story struct {
 	// and footers): if ranges remove their last paragraph, an empty one is
 	// added.
 	FinalParagraph bool
+	// Includes is set for the story include tags may sit in: the document
+	// body, whose relationships included content is copied with.
+	Includes bool
 }
 
 // Execute fills the stories from data.
@@ -104,6 +107,7 @@ func ExecuteAll(stories []Story, boundParts map[string][]byte, data map[string]a
 	}
 	scan.DocPr = append(scan.DocPr, opts.UsedDocPr...)
 	en.nextDocPr = scan.DocPrAllocator()
+	en.bookmarks = scan.Bookmarks
 	en.revisions = revisionAllocator(en, stories, opts.UsedAnnotations)
 
 	structural, err := checkStructure(stories, work, opts)
@@ -117,6 +121,7 @@ func ExecuteAll(stories []Story, boundParts map[string][]byte, data map[string]a
 	root := &scope{root: data}
 	for i, s := range stories {
 		loc := Location{Part: s.Part}
+		en.includeOK = s.Includes
 		work[i] = en.expandBlocks(work[i], root, loc)
 		en.cleanStoryAnchors(&work[i], before[i], loc)
 		if s.FinalParagraph && !endsWithParagraph(work[i]) {
@@ -172,6 +177,7 @@ func checkStructure(stories []Story, work [][]wml.BlockElement, opts Options) ([
 		for t := range tocSkips(blocks) {
 			ck.skip[t] = true
 		}
+		ck.includeOK = s.Includes
 		ck.expandBlocks(blocks, &scope{root: map[string]any{}}, Location{Part: s.Part})
 	}
 	if ck.err != nil {

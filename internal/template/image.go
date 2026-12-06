@@ -35,6 +35,15 @@ type Hooks struct {
 	// use. Errors follow AddImage: ErrUnsupportedValue for a URL the caller
 	// gave that cannot be used, anything else aborts Execute.
 	AddLink func(part, url string) (relID, styleID string, err error)
+	// Include copies the body of the document named name into the package
+	// (with its styles, lists, images and notes) for an include tag in the
+	// document body, using ids for the copy's ids. An error wrapping
+	// ErrInclude (no document of that name) becomes an issue; any other
+	// error aborts Execute.
+	Include func(name string, ids IncludeIDs) (*Included, error)
+	// IncludeSource returns a copy of the named document's body and notes
+	// for the structure check, changing nothing. Errors follow Include.
+	IncludeSource func(name string) (*Included, error)
 }
 
 // adapt maps a looked-up value through Options.Adapt.

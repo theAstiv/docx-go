@@ -98,6 +98,95 @@ func (p *Package) Merge(src *Package, at int, opts MergeOptions) (*MergeResult, 
 }
 
 func (p *Package) merge(src *Package, at int, opts MergeOptions) (*MergeResult, error) {
+	bc, err := p.copyBody(src, opts, nil)
+	if err != nil {
+		return nil, err
+	}
+	// 6: place it, then the root declarations.
+	if err := bc.pl.Place(at, bc.blocks); err != nil {
+		return nil, err
+	}
+	bc.root.Apply()
+	return bc.res, nil
+}
+
+// IDSource hands a body copy the ids it must use instead of scanning the
+// target: for a caller that holds content the package does not yet show
+// (templating fills copies of the stories and swaps them in at the end), so
+// a scan of the package would miss ids the caller has already handed out.
+type IDSource struct {
+	// NextDocPr hands out wp:docPr ids.
+	NextDocPr func() int64
+	// Annotations hands out annotation ids (bookmarks, tracked changes).
+	Annotations func() *wml.RevisionIDs
+	// Bookmarks are the bookmarks whose names the copy must not reuse.
+	Bookmarks []wml.BookmarkRef
+}
+
+// BodyCopy is the result of Package.CopyBody.
+type BodyCopy struct {
+	// Blocks is the copied body content, ready to be placed in p's body or
+	// in a table cell of it (its relationships are the main document's).
+	Blocks []wml.BlockElement
+	// Footnotes and Endnotes are the notes the copy added to p's notes
+	// parts, which Blocks refer to.
+	Footnotes, Endnotes []*wml.CT_FtnEdn
+	MergeResult
+}
+
+// CopyBody copies src's body content into p as Merge does with the target's
+// sections (src's section breaks are dropped), but does not place it: the
+// caller puts Blocks in the main document's body, at the top level or in a
+// table cell. Everything else is done: styles, lists, related parts, notes
+// and the root namespace declarations are added to p, and the copy's ids
+// come from ids. src may be p itself.
+//
+// On error p is restored to its state before the call. On success the
+// changes stay; Package.Snapshot covers all of them, so a caller can still
+// undo them with Restore.
+func (p *Package) CopyBody(src *Package, styles StyleConflict, ids IDSource) (*BodyCopy, error) {
+	if src == nil || src.DocPart == nil || src.DocPart.Body() == nil {
+		return nil, errors.New("parts: copy body: the source has no body")
+	}
+	if p.DocPart == nil || p.DocPart.Body() == nil {
+		return nil, errors.New("parts: copy body: the target has no body")
+	}
+	if ids.NextDocPr == nil || ids.Annotations == nil {
+		return nil, errors.New("parts: copy body: no id allocators")
+	}
+	snap, err := p.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("parts: copy body: %w", err)
+	}
+	bc, err := p.copyBody(src, MergeOptions{
+		Styles:   styles,
+		Sections: SectionOptions{Mode: UseTarget, PageBreakBefore: false},
+	}, &ids)
+	if err != nil {
+		p.Restore(snap)
+		return nil, fmt.Errorf("parts: copy body: %w", err)
+	}
+	bc.root.Apply()
+	return &BodyCopy{
+		Blocks:      bc.blocks,
+		Footnotes:   bc.pl.copied[notesIndex(Footnotes)],
+		Endnotes:    bc.pl.copied[notesIndex(Endnotes)],
+		MergeResult: *bc.res,
+	}, nil
+}
+
+// bodyCopy is a body copy made by copyBody, waiting to be placed.
+type bodyCopy struct {
+	blocks []wml.BlockElement
+	pl     *SectionPlan
+	root   *RootMerge
+	res    *MergeResult
+}
+
+// copyBody runs merge steps 1–5: everything but placing the content and
+// writing the root declarations. With ext nil the ids come from a scan of
+// p; otherwise from ext.
+func (p *Package) copyBody(src *Package, opts MergeOptions, ext *IDSource) (*bodyCopy, error) {
 	c := NewCopier(p, src)
 	srcBody := src.DocPart.Body()
 	blocks := slices.Clone(srcBody.Children)
@@ -123,13 +212,23 @@ func (p *Package) merge(src *Package, at int, opts MergeOptions) (*MergeResult, 
 	np := c.PlanNumbering(sp.NumIDs)
 
 	// The ids the copy must avoid, from the target as it is before any
-	// change (the source too, when it is the target).
-	ids, err := p.mergeIDs()
-	if err != nil {
-		return nil, err
+	// change (the source too, when it is the target), or from the caller.
+	var (
+		nextDocPr   func() int64
+		annotations func() *wml.RevisionIDs
+		taken       []wml.BookmarkRef
+	)
+	if ext != nil {
+		nextDocPr, annotations, taken = ext.NextDocPr, ext.Annotations, ext.Bookmarks
+	} else {
+		ids, err := p.mergeIDs()
+		if err != nil {
+			return nil, err
+		}
+		nextDocPr, taken = ids.scan.DocPrAllocator(), ids.scan.Bookmarks
+		annotations = func() *wml.RevisionIDs { return ids.annotations }
 	}
-	nextDocPr := ids.scan.DocPrAllocator()
-	renames, renamed := bookmarkRenames(ids.scan.Bookmarks, pl.sourceBookmarks(blocks))
+	renames, renamed := bookmarkRenames(taken, pl.sourceBookmarks(blocks))
 
 	// 3: styles and lists.
 	if err := c.ApplyStyles(sp, np.NumMap()); err != nil {
@@ -149,7 +248,7 @@ func (p *Package) merge(src *Package, at int, opts MergeOptions) (*MergeResult, 
 		DropCommentAnchors: true,
 		DropSectPr:         false,
 		NextDocPrID:        nextDocPr,
-		Revisions:          func() *wml.RevisionIDs { return ids.annotations },
+		Revisions:          annotations,
 		RenumberBookmarks:  true,
 		BookmarkNames:      renames,
 		RelMap:             nil,
@@ -178,19 +277,14 @@ func (p *Package) merge(src *Package, at int, opts MergeOptions) (*MergeResult, 
 		clones = append(clones, cp)
 	}
 
-	// 6: place it, then the root declarations.
-	if err := pl.Place(at, clones); err != nil {
-		return nil, err
-	}
-	m.Apply()
-	return &MergeResult{
+	return &bodyCopy{blocks: clones, pl: pl, root: m, res: &MergeResult{
 		EvenOddIgnored:   pl.EvenOddIgnored,
 		DroppedNoteRefs:  fx.DroppedNoteRefs,
 		DroppedComments:  fx.DroppedComments,
 		DroppedRels:      fx.DroppedRels,
 		MissingStyles:    sp.Missing,
 		RenamedBookmarks: renamed,
-	}, nil
+	}}, nil
 }
 
 // mergeIDs is what a merge's copy must not reuse.

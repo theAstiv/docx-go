@@ -205,7 +205,7 @@ func (en *engine) fillRawText(re *raw.RawElement, sc *scope, loc Location) {
 		sb.WriteString(text[pos:t.start])
 		pos = t.end
 		if t.kind != tagValue {
-			en.fail(loc, t, ErrUnsupportedLocation, "block and image tags are not supported "+rawLocation)
+			en.fail(loc, t, ErrUnsupportedLocation, unsupportedInRaw(t))
 			sb.WriteString(t.text)
 			continue
 		}

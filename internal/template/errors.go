@@ -44,6 +44,11 @@ var (
 	// Options.MaxCopies allows, or block ranges nest deeper than maxNesting.
 	// It fails in both modes.
 	ErrOutputLimit = errors.New("output limit exceeded")
+	// ErrInclude: an include tag ({{> name}}) names no document in
+	// Options.Includes, includes a document that includes it again, or
+	// nests includes more than maxIncludeDepth deep. It fails in both
+	// modes, even in a branch the data drops.
+	ErrInclude = errors.New("include failed")
 )
 
 // Severity says whether an Issue stops execution.

@@ -33,6 +33,9 @@ const (
 	tagImage
 	// tagElse is {{else}}: the start of a block's other branch.
 	tagElse
+	// tagInclude is {{> name}}: the body of another document, in place of
+	// the paragraph. path holds the name.
+	tagInclude
 )
 
 // tag is one well-formed tag found in flattened text.
@@ -175,6 +178,18 @@ func parseTagBody(body string) (tag, string) {
 			return t, `unknown block "/` + word + `" (want /each, /if or /unless)`
 		}
 		t.kind, t.block = tagClose, word
+	case '>':
+		name := strings.TrimSpace(b[1:])
+		if name == "" {
+			return t, "an include needs a name: {{> name}}"
+		}
+		if strings.Contains(name, "|") {
+			return t, formattersOnlyInValues
+		}
+		if !validIncludeName(name) {
+			return t, "invalid include name " + quote(name) + " (letters, digits, _ - . and /, starting with a letter or digit)"
+		}
+		t.kind, t.path = tagInclude, name
 	default:
 		// "else" is a keyword: {{else}} never names a data key ({{.else}}
 		// still does inside a loop).
@@ -386,6 +401,20 @@ func validIdent(s string) bool {
 }
 
 func quote(s string) string { return `"` + s + `"` }
+
+// validIncludeName reports whether s can name an included document: letters,
+// digits, "_", "-", "." and "/", starting with a letter or digit.
+func validIncludeName(s string) bool {
+	for i, r := range s {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+		case i > 0 && strings.ContainsRune("_-./", r):
+		default:
+			return false
+		}
+	}
+	return s != ""
+}
 
 // printable replaces barrier characters so a tag can be shown in a message.
 func printable(s string) string {
